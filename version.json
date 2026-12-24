@@ -1,1 +1,9 @@
-{"versionCode": 87, "versionName": "0.2.80", "apkUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64", "notes": "新增自動檢查更新：啟動後與每6小時自動檢查\n有新版設定頁籤顯示紅點並彈出更新內容，可一鍵套用/安裝或稍後提醒\n設定頁可開關自動檢查（預設開）", "assetVersion": 87, "assetUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma-assets.b64", "assetNotes": "新增自動檢查更新：啟動後與每6小時自動檢查\n有新版設定頁籤顯示紅點並彈出更新內容，可一鍵套用/安裝或稍後提醒\n設定頁可開關自動檢查（預設開）"}
+{
+ "versionCode": 87,
+ "versionName": "0.2.80",
+ "apkUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64",
+ "notes": "新增自動檢查更新：啟動後與每6小時自動檢查\n有新版設定頁籤顯示紅點並彈出更新內容，可一鍵套用/安裝或稍後提醒\n設定頁可開關自動檢查（預設開）",
+ "assetVersion": 88,
+ "assetUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma-assets.b64",
+ "assetNotes": "設定新增介面風格：經典深色/陽光/溫馨/富裕/自然/星空/大海/藍天/渡假，點選即套用、重開保留"
+}
