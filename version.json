@@ -3,7 +3,7 @@
  "versionName": "0.2.81",
  "apkUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64",
  "notes": "緊急修復介面風格熱更新 v88 載入空白\n新增防壞機制：介面載入失敗自動還原內建介面\n介面風格選擇保留（設定頁）",
- "assetVersion": 92,
+ "assetVersion": 93,
  "assetUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma-assets.b64",
- "assetNotes": "介面風格區隔調整：溫馨改暖米奶茶、渡假改海島青綠、富裕改深紫黑金，與經典深色明顯區分"
+ "assetNotes": "全app數據快取先顯示再更新：下載過的資料持久保存，開啟先顯示快取並標時間、背景補齊換上；富果429不再卡載入中（有快取先顯示、無快取退Yahoo補圖）；法人表/自訂/大盤/國際/籌碼/個股卡片/新聞討論皆先顯示快取"
 }
