@@ -1,1 +1,9 @@
-{"versionCode": 88, "versionName": "0.2.81", "apkUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64", "notes": "緊急修復介面風格熱更新 v88 載入空白\n新增防壞機制：介面載入失敗自動還原內建介面\n介面風格選擇保留（設定頁）", "assetVersion": 91, "assetUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma-assets.b64", "assetNotes": "個股分時圖下方新增分頁列：討論｜五檔｜分時｜大戶散戶｜價量（預設大戶散戶）\n討論頁內嵌入股市爆料同學會討論串，可切換最新/最熱\n五檔（富果/證交所MIS）、分時明細、價量分價量表"}
+{
+ "versionCode": 88,
+ "versionName": "0.2.81",
+ "apkUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64",
+ "notes": "緊急修復介面風格熱更新 v88 載入空白\n新增防壞機制：介面載入失敗自動還原內建介面\n介面風格選擇保留（設定頁）",
+ "assetVersion": 92,
+ "assetUrl": "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma-assets.b64",
+ "assetNotes": "介面風格區隔調整：溫馨改暖米奶茶、渡假改海島青綠、富裕改深紫黑金，與經典深色明顯區分"
+}
