@@ -1,0 +1,84 @@
+# 雲端共用歷史小包自動排程（大人籌碼）
+# 純腳本、零 Muse token：法人/指數K/月營收＋加權/櫃買/台指日夜分時備份，
+# 只 commit 有變化的檔案；休市或來源失敗保留上一版（產生器逐包保留舊包、
+# dataDate 不倒退、分時只收完整時段），無變化就不產生 commit。
+# 推送順序：先 packs、後 manifest，避免 manifest 指向未上線的 pack。
+name: cloud-history
+
+on:
+  schedule:
+    # GitHub cron 是 UTC。台北 = UTC+8。
+    # 夜盤分時收集 05:10（台北，每日；週六收週五夜盤）= 21:10 UTC
+    - cron: "10 21 * * *"
+    # 日盤/加權/櫃買分時收集 14:10（台北）週一至週五 = 06:10 UTC
+    - cron: "10 6 * * 1-5"
+    # 盤後全包 18:40（台北）週一至週五 = 10:40 UTC
+    - cron: "40 10 * * 1-5"
+    # 晚間補跑 21:35（台北）週一至週五 = 13:35 UTC
+    # 補晚公布（法人/月營收）與前面失敗的包
+    - cron: "35 13 * * 1-5"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+# 同一時間只跑一支，避免兩次排程互相覆蓋推送
+concurrency:
+  group: cloud-history
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 產生雲端歷史小包
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          set -euo pipefail
+          # 05:10/14:10 只收分時（快、不重打盤後來源）；其餘全包
+          case "$SCHEDULE" in
+            "10 21 * * *"|"10 6 * * 1-5")
+              python3 tools/gen_cloud_hist.py --out history --only intraday ;;
+            *)
+              python3 tools/gen_cloud_hist.py --out history ;;
+          esac
+
+      - name: 只推變化（packs 先、manifest 最後）
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          push_with_retry() {
+            for i in 1 2 3; do
+              if git push; then return 0; fi
+              echo "push 失敗，rebase 後重試（$i/3）"
+              git pull --rebase
+              sleep $((i * 5))
+            done
+            return 1
+          }
+          # 1) packs 先推（history 全部 json 扣除 manifest）
+          git add history/*.json
+          git reset -q history/manifest.json || true
+          if git diff --cached --quiet; then
+            echo "packs 無變化（休市或資料未更新），不 commit"
+          else
+            git commit -m "雲端歷史小包更新 $(TZ=Asia/Taipei date +%F)"
+            push_with_retry
+          fi
+          # 2) manifest 最後推（packs 已上線才讓 manifest 指向新包）
+          git add history/manifest.json
+          if git diff --cached --quiet; then
+            echo "manifest 無變化，不 commit"
+          else
+            git commit -m "雲端歷史小包 manifest $(TZ=Asia/Taipei date +%F)"
+            push_with_retry
+          fi
