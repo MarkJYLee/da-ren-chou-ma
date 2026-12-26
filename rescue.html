@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>大人籌碼 v0.3.15 下載</title>
-<style>body{font-family:sans-serif;margin:24px;line-height:1.7}button{font-size:20px;padding:14px 22px;border-radius:12px}</style>
+<style>body{font-family:sans-serif;margin:24px;line-height:1.7}button{font-size:20px;padding:14px 22px;border-radius:12px}button:disabled{opacity:.5}</style>
 </head><body>
 <h2>大人籌碼 v0.3.15</h2>
 <p>舊版 app 在部分手機誤判安裝包憑證，用瀏覽器下載同簽章 APK 覆蓋安裝即可（不要先解除安裝，設定與自選保留）。</p>
@@ -9,19 +9,37 @@
 <p id="s"></p>
 <script>
 const SHA="b862dc599b9f3f8cbeb9fb5e60e4d23394b61e5e424fae5cdaafdcd3d6210644";
-const URLS=["https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64",
-"https://cdn.jsdelivr.net/gh/MarkJYLee/da-ren-chou-ma@main/da-ren-chou-ma.apk.b64",
-"https://raw.githack.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64"];
-document.getElementById("b").onclick=async()=>{
- const s=document.getElementById("s"); s.textContent="下載中…";
- let txt=null;
- for(const u of URLS){try{const r=await fetch(u+"?_="+Date.now());if(r.ok){txt=await r.text();break;}}catch(e){}}
- if(!txt){s.textContent="下載失敗，請稍後再試。";return;}
+const SOURCES=[
+ ["主來源","https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64"],
+ ["備援1","https://cdn.jsdelivr.net/gh/MarkJYLee/da-ren-chou-ma@main/da-ren-chou-ma.apk.b64"],
+ ["備援2","https://raw.githack.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64"],
+ ["備援3","https://gh-proxy.com/https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64"]];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function trySource(name,url,s){
+ s.textContent="下載中（"+name+"）…";
+ const r=await fetch(url+"?_="+Date.now(),{cache:"no-store"});
+ if(!r.ok)throw new Error("HTTP "+r.status);
+ const txt=await r.text();
  const bin=atob(txt.replace(/\s+/g,"")); const buf=new Uint8Array(bin.length);
  for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
  const dig=await crypto.subtle.digest("SHA-256",buf);
  const hex=[...new Uint8Array(dig)].map(x=>x.toString(16).padStart(2,"0")).join("");
- if(hex!==SHA){s.textContent="檔案驗證失敗（來源可能尚未同步），請稍後再試。";return;}
+ if(hex!==SHA)throw new Error("SHA不符");
+ return buf;
+}
+document.getElementById("b").onclick=async()=>{
+ const b=document.getElementById("b"),s=document.getElementById("s");
+ b.disabled=true;
+ let buf=null,lastErr="";
+ for(let round=1;round<=3&&!buf;round++){
+  for(const [name,url] of SOURCES){
+   try{buf=await trySource(name,url,s);break;}
+   catch(e){lastErr=name+"："+(e&&e.message||e);s.textContent=lastErr+"，切換下一來源…";}
+  }
+  if(!buf&&round<3){s.textContent="來源尚未同步，"+(round*3)+" 秒後自動重試（第 "+(round+1)+" 輪）…";await sleep(round*3000);}
+ }
+ b.disabled=false;
+ if(!buf){s.textContent="檔案驗證失敗（"+lastErr+"）。請稍後再按一次下載。";return;}
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob([buf],{type:"application/vnd.android.package-archive"}));
  a.download="da-ren-chou-ma-0.3.15.apk"; document.body.appendChild(a); a.click();
