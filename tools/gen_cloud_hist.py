@@ -23,7 +23,7 @@
   本機 workspace 版預設輸出到 ../github-release/history/。
   也可用環境變數 CLOUD_HIST_OUT 指定。
 """
-import argparse, hashlib, json, os, re, sys, time, urllib.request
+import argparse, csv, hashlib, io, json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -417,13 +417,93 @@ def gen_intraday_txf(night):
                               [_session(sess_date, ref, "鉅亨台指期分時", points)])
     return gen
 
+# ---------- 夜盤期權籌碼（三大法人 Ah + TX/CDF 官方收盤） ----------
+def _taifex_csv(path, params):
+    body = urllib.parse.urlencode(params).encode()
+    req = urllib.request.Request(
+        "https://www.taifex.com.tw/cht/3/" + path, data=body, headers={
+            **UA, "Referer": "https://www.taifex.com.tw/cht/3/" + path.replace("Down", ""),
+            "Origin": "https://www.taifex.com.tw",
+            "Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        raw = r.read()
+    text = raw.decode("big5", errors="replace")
+    if text.lstrip().startswith("<"):
+        return []
+    return [dict(r) for r in csv.DictReader(io.StringIO(text))]
+
+def gen_chips_night(old_data=None):
+    """單次排程抓夜盤三大法人，手機只讀 CDN 小包、不直打期交所。
+    歸屬日=次一交易日（假日後在未來）；依序試精確歸屬日、
+    歸屬-14..歸屬範圍、開盤日形狀。來源被擋(403)就拋錯保留舊包。"""
+    today = datetime.now(TPE).date()
+    # 候選歸屬日：今天起往後找平日（假日由資料本身決定，取最新列日期）
+    end = today + timedelta(days=4)
+    start = today - timedelta(days=14)
+    rows = _taifex_csv("futContractsDateAhDown", {
+        "queryStartDate": start.strftime("%Y/%m/%d"),
+        "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "TXF"})
+    dates = sorted({(r.get("日期") or "").strip() for r in rows if r.get("日期")})
+    if not dates:
+        raise RuntimeError("夜盤三大法人無資料（來源可能限流/未公布）")
+    date = dates[-1]
+    def only(rs):
+        return [r for r in rs if (r.get("日期") or "").strip() == date]
+    txf = only(rows)
+    time.sleep(2)
+    mxf = only(_taifex_csv("futContractsDateAhDown", {
+        "queryStartDate": start.strftime("%Y/%m/%d"),
+        "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "MXF"}))
+    time.sleep(2)
+    tmf = only(_taifex_csv("futContractsDateAhDown", {
+        "queryStartDate": start.strftime("%Y/%m/%d"),
+        "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "TMF"}))
+    time.sleep(2)
+    opt = only(_taifex_csv("callsAndPutsDateAhDown", {
+        "queryStartDate": start.strftime("%Y/%m/%d"),
+        "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "TXO"}))
+    if len(txf) < 3 or len(mxf) < 3 or len(tmf) < 3 or len(opt) < 3:
+        raise RuntimeError(f"夜盤籌碼不完整 {date} txf={len(txf)} mxf={len(mxf)} tmf={len(tmf)} opt={len(opt)}")
+    def price(commodity):
+        try:
+            time.sleep(2)
+            rs = _taifex_csv("futDataDown", {"down_type": "1",
+                "commodity_id": commodity,
+                "queryStartDate": (today - timedelta(days=7)).strftime("%Y/%m/%d"),
+                "queryEndDate": end.strftime("%Y/%m/%d")})
+            night = [r for r in rs if (r.get("交易日期") or "").strip() == date
+                     and (r.get("交易時段") or "").strip() == "盤後"
+                     and re.fullmatch(r"\d{6}", (r.get("到期月份(週別)") or "").strip())]
+            if not night:
+                return None
+            night.sort(key=lambda r: r["到期月份(週別)"].strip())
+            row = night[0]
+            exp = row["到期月份(週別)"].strip()
+            day = [r for r in rs if (r.get("交易時段") or "").strip() == "一般"
+                   and (r.get("到期月份(週別)") or "").strip() == exp
+                   and (r.get("交易日期") or "").strip() < date]
+            ref = None
+            if day:
+                day.sort(key=lambda r: r["交易日期"])
+                ref = fnum(day[-1].get("結算價")) or fnum(day[-1].get("收盤價"))
+            close = fnum(row.get("收盤價"))
+            return {"close": close, "ref": ref,
+                    "chg": (close - ref) if ref else fnum(row.get("漲跌價")),
+                    "pct": ((close - ref) / ref * 100) if ref else fnum(row.get("漲跌%"))}
+        except Exception:
+            return None
+    data = {"date": date, "txf": txf, "mxf": mxf, "tmf": tmf, "opt": opt,
+            "tx": price("TX"), "cdf": price("CDF")}
+    return data, date.replace("/", ""), len(txf) + len(mxf) + len(tmf) + len(opt)
+
 PACKS = (("inst", gen_inst, "inst_latest.json"),
          ("index_k", gen_index_k, "index_k.json"),
          ("revenue", gen_revenue, "revenue_latest.json"),
          ("intraday_taiex", gen_intraday_taiex, "intraday_taiex.json"),
          ("intraday_otc", gen_intraday_otc, "intraday_otc.json"),
          ("intraday_txf_day", gen_intraday_txf(False), "intraday_txf_day.json"),
-         ("intraday_txf_night", gen_intraday_txf(True), "intraday_txf_night.json"))
+         ("intraday_txf_night", gen_intraday_txf(True), "intraday_txf_night.json"),
+         ("chips_night", gen_chips_night, "chips_night.json"))
 
 def pack_data_date(name, data):
     """從 pack 內容本身推資料日期（manifest 缺失/不一致時用）。"""
@@ -432,6 +512,7 @@ def pack_data_date(name, data):
         if name == "revenue": return str(data["ym"])
         if name == "index_k":
             return max(data["taiex"][-1]["date"], data["otc"][-1]["date"]).replace("-", "")
+        if name == "chips_night": return str(data["date"]).replace("/", "")
         if name.startswith("intraday_"):
             return data["sessions"][-1]["date"].replace("-", "")
     except Exception:
@@ -441,6 +522,8 @@ def pack_data_date(name, data):
 def pack_rows(name, data):
     try:
         if name == "index_k": return len(data["taiex"]) + len(data["otc"])
+        if name == "chips_night":
+            return sum(len(data[k]) for k in ("txf", "mxf", "tmf", "opt"))
         if name.startswith("intraday_"):
             return sum(len(s["points"]) for s in data["sessions"])
         return len(data["rows"])
