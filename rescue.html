@@ -1,48 +1,93 @@
 <!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大人籌碼 v0.3.16 下載</title>
-<style>body{font-family:sans-serif;margin:24px;line-height:1.7}button{font-size:20px;padding:14px 22px;border-radius:12px}button:disabled{opacity:.5}</style>
+<title>大人籌碼 更新救援（永遠最新版）</title>
+<style>body{font-family:sans-serif;margin:24px;line-height:1.7;max-width:720px}button{font-size:20px;padding:14px 22px;border-radius:12px}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid #ccc;padding:6px 8px;text-align:left}.ok{color:#137333}</style>
 </head><body>
-<h2>大人籌碼 v0.3.16</h2>
-<p>舊版 app 在部分手機誤判安裝包憑證，用瀏覽器下載同簽章 APK 覆蓋安裝即可（不要先解除安裝，設定與自選保留）。</p>
-<button id="b">下載 v0.3.16</button>
-<p id="s"></p>
+<h2>大人籌碼 更新救援</h2>
+<p>這一頁永遠下載<b>最新版</b>（即時讀版本資訊、多來源逐一驗證 SHA-256 與簽章），不用找新連結。舊版更新卡住時，用瀏覽器下載同簽章 APK 覆蓋安裝即可：<b>不要先解除安裝</b>，設定、自選與 Key 都會保留。</p>
+<button id="b">下載最新版</button>
+<p id="s">按下載後會先確認最新版本…</p>
+<h3>步驟</h3>
+<ol><li>點「下載最新版」，等驗證完成自動下載。</li>
+<li>點下載完成的 APK 檔安裝（系統若問，允許瀏覽器「安裝未知應用程式」）。</li>
+<li>安裝完成開 app，之後 app 內更新即恢復正常。</li></ol>
+<h3>舊版失敗對照（看到哪句都用這一頁）</h3>
+<table>
+<tr><th>畫面訊息</th><th>原因</th><th>處理</th></tr>
+<tr><td>安裝套件簽章不符，已拒絕</td><td>舊版（v0.3.13/14）在部分手機讀不到安裝包憑證誤判，簽章其實相同</td><td>本頁覆蓋安裝一次</td></tr>
+<tr><td>熱更新內容驗證失敗</td><td>鏡像快取到舊/壞的熱更新檔（如 v172）</td><td>本頁覆蓋安裝，或稍後再檢查更新</td></tr>
+<tr><td>熱更新版本未較新，已拒絕</td><td>鏡像落後，抓到的介面比手機現有還舊</td><td>本頁覆蓋安裝，或稍後再檢查更新</td></tr>
+<tr><td>檔案驗證失敗／來源尚未同步</td><td>下載來源還沒同步到新版</td><td>本頁自動換來源重試；仍失敗等幾分鐘再按</td></tr>
+<tr><td>一直顯示已是最新版</td><td>鏡像版本資訊落後</td><td>本頁直接下載最新版</td></tr>
+<tr><td>需要安裝權限</td><td>尚未允許安裝未知應用程式</td><td>依系統提示允許後回來安裝</td></tr>
+</table>
 <script>
-const SHA="27f88b80b88af71df8be6a1020f2d2e28b2dc459907f7e43455ab592948ddaa9";
-const SOURCES=[
- ["主來源","https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64"],
- ["備援1","https://cdn.jsdelivr.net/gh/MarkJYLee/da-ren-chou-ma@main/da-ren-chou-ma.apk.b64"],
- ["備援2","https://raw.githack.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64"],
- ["備援3","https://gh-proxy.com/https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/da-ren-chou-ma.apk.b64"]];
+const PUB="IyvKq59wIh2AeQf9XmaNQOR53gwPq6aAcwN2MuVKU6k=";
+const BASES=[
+ ["主來源","https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/"],
+ ["備援1","https://cdn.jsdelivr.net/gh/MarkJYLee/da-ren-chou-ma@main/"],
+ ["備援2","https://raw.githack.com/MarkJYLee/da-ren-chou-ma/main/"],
+ ["備援3","https://gh-proxy.com/https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/"]];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function trySource(name,url,s){
+const b64buf=s=>{const bin=atob(s.replace(/\s+/g,""));const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u;};
+async function verifySig(code,sha,sig){
+ try{
+  const key=await crypto.subtle.importKey("raw",b64buf(PUB),{name:"Ed25519"},false,["verify"]);
+  return await crypto.subtle.verify({name:"Ed25519"},key,b64buf(sig),new TextEncoder().encode("da-ren-chou-ma apk v"+code+" sha256:"+sha));
+ }catch(e){return null;}
+}
+async function fetchVersion(){
+ const found=[];
+ await Promise.all(BASES.map(async([name,base],idx)=>{
+  try{
+   const r=await fetch(base+"version.json?_="+Date.now(),{cache:"no-store"});
+   if(!r.ok)return;
+   const j=await r.json();const code=+j.versionCode,sha=String(j.apkSha256||"").toLowerCase();
+   if(!(code>0)||!/^[0-9a-f]{64}$/.test(sha))return;
+   const sigOk=await verifySig(code,sha,String(j.apkSignature||""));
+   if(sigOk===false)return;
+   found.push({name,idx,code,sha,sigOk,nameVer:String(j.versionName||code)});
+  }catch(e){}
+ }));
+ if(!found.length)throw new Error("讀不到版本資訊");
+ found.sort((a,b)=>b.code-a.code||a.idx-b.idx);
+ const top=found[0];
+ if(top.sigOk===true)return top;
+ const agree=found.filter(f=>f.code===top.code&&f.sha===top.sha);
+ if(agree.length>=2||top.idx===0)return top;
+ const main=found.find(f=>f.idx===0);
+ if(main)return main;
+ throw new Error("各來源版本不一致，請稍後再試");
+}
+async function tryApk(name,base,sha,s){
  s.textContent="下載中（"+name+"）…";
- const r=await fetch(url+"?_="+Date.now(),{cache:"no-store"});
+ const r=await fetch(base+"da-ren-chou-ma.apk.b64?_="+Date.now(),{cache:"no-store"});
  if(!r.ok)throw new Error("HTTP "+r.status);
- const txt=await r.text();
- const bin=atob(txt.replace(/\s+/g,"")); const buf=new Uint8Array(bin.length);
- for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+ const buf=b64buf(await r.text());
  const dig=await crypto.subtle.digest("SHA-256",buf);
  const hex=[...new Uint8Array(dig)].map(x=>x.toString(16).padStart(2,"0")).join("");
- if(hex!==SHA)throw new Error("SHA不符");
+ if(hex!==sha)throw new Error("SHA不符（來源尚未同步）");
  return buf;
 }
 document.getElementById("b").onclick=async()=>{
- const b=document.getElementById("b"),s=document.getElementById("s");
- b.disabled=true;
- let buf=null,lastErr="";
- for(let round=1;round<=3&&!buf;round++){
-  for(const [name,url] of SOURCES){
-   try{buf=await trySource(name,url,s);break;}
-   catch(e){lastErr=name+"："+(e&&e.message||e);s.textContent=lastErr+"，切換下一來源…";}
+ const b=document.getElementById("b"),s=document.getElementById("s");b.disabled=true;
+ try{
+  s.textContent="確認最新版本中…";
+  const v=await fetchVersion();b.textContent="下載 v"+v.nameVer;
+  let buf=null,lastErr="";
+  for(let round=1;round<=3&&!buf;round++){
+   for(const [name,base] of BASES){
+    try{buf=await tryApk(name,base,v.sha,s);break;}
+    catch(e){lastErr=name+"："+(e&&e.message||e);s.textContent=lastErr+"，切換下一來源…";}
+   }
+   if(!buf&&round<3){s.textContent="來源尚未同步，"+(round*3)+" 秒後自動重試（第 "+(round+1)+" 輪）…";await sleep(round*3000);}
   }
-  if(!buf&&round<3){s.textContent="來源尚未同步，"+(round*3)+" 秒後自動重試（第 "+(round+1)+" 輪）…";await sleep(round*3000);}
- }
- b.disabled=false;
- if(!buf){s.textContent="檔案驗證失敗（"+lastErr+"）。請稍後再按一次下載。";return;}
- const a=document.createElement("a");
- a.href=URL.createObjectURL(new Blob([buf],{type:"application/vnd.android.package-archive"}));
- a.download="da-ren-chou-ma-0.3.16.apk"; document.body.appendChild(a); a.click();
- s.textContent="下載完成，請點下載的檔案安裝覆蓋（允許瀏覽器安裝未知應用程式）。";
+  if(!buf){s.textContent="檔案驗證失敗（"+lastErr+"）。請等幾分鐘再按一次下載。";return;}
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([buf],{type:"application/vnd.android.package-archive"}));
+  a.download="da-ren-chou-ma-"+v.nameVer+".apk";document.body.appendChild(a);a.click();
+  s.innerHTML="<span class='ok'>v"+v.nameVer+" 驗證通過並已下載</span>，請點下載的檔案安裝覆蓋（不要先解除安裝）。";
+ }catch(e){s.textContent="失敗："+(e&&e.message||e)+"。請檢查網路後再按一次。";}
+ finally{b.disabled=false;}
 };
 </script></body></html>
