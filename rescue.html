@@ -6,7 +6,8 @@
 <h2>大人籌碼 更新救援</h2>
 <p>這一頁永遠下載<b>最新版</b>（即時讀版本資訊、多來源逐一驗證 SHA-256 與簽章），不用找新連結。舊版更新卡住時，用瀏覽器下載同簽章 APK 覆蓋安裝即可：<b>不要先解除安裝</b>，設定、自選與 Key 都會保留。</p>
 <button id="b">下載最新版</button>
-<p id="s">按下載後會先確認最新版本…</p>
+<p id="s">確認最新版本中…</p>
+<p style="color:#666;font-size:13px">救援頁版本 <span id="pv"></span>（會自動檢查是否有更新的救援頁）</p>
 <h3>步驟</h3>
 <ol><li>點「下載最新版」，等驗證完成自動下載。</li>
 <li>點下載完成的 APK 檔安裝（系統若問，允許瀏覽器「安裝未知應用程式」）。</li>
@@ -22,6 +23,7 @@
 <tr><td>需要安裝權限</td><td>尚未允許安裝未知應用程式</td><td>依系統提示允許後回來安裝</td></tr>
 </table>
 <script>
+const RESCUE_PAGE_VERSION = 2; // app 開頁前驗此標記，舊快取頁（無標記）不開
 const PUB="IyvKq59wIh2AeQf9XmaNQOR53gwPq6aAcwN2MuVKU6k=";
 const BASES=[
  ["主來源","https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/"],
@@ -69,6 +71,40 @@ async function tryApk(name,base,sha,s){
  if(hex!==sha)throw new Error("SHA不符（來源尚未同步）");
  return buf;
 }
+document.getElementById("pv").textContent="v"+RESCUE_PAGE_VERSION;
+/* 自我更新：本頁若被 CDN/瀏覽器快取成舊版，載入時抓四來源救援頁
+   比對版本，發現更新的就跳去該來源（加時間戳破快取）；sessionStorage
+   防跳轉迴圈。raw 只當版本參考（不渲染 HTML），跳轉只去可渲染來源。 */
+(async()=>{
+ try{
+  if(sessionStorage.getItem("rescue_selfupd"))return;
+  const targets=BASES.slice(1); // jsDelivr/gh-proxy/githack 可渲染
+  const rs=await Promise.all(targets.map(async([name,base])=>{
+   try{
+    const r=await fetch(base+"rescue.html?_="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(10000)});
+    if(!r.ok)return null;
+    const m=(await r.text()).match(/RESCUE_PAGE_VERSION\s*=\s*(\d+)/);
+    return m?{base,ver:+m[1]}:null;
+   }catch(e){return null;}
+  }));
+  const newer=rs.filter(x=>x&&x.ver>RESCUE_PAGE_VERSION)
+    .sort((a,b)=>b.ver-a.ver)[0];
+  if(newer){
+   sessionStorage.setItem("rescue_selfupd","1");
+   document.getElementById("s").textContent="救援頁有新版，自動切換中…";
+   location.replace(newer.base+"rescue.html?_="+Date.now());
+   return;
+  }
+ }catch(e){}
+ /* 預先顯示最新版號（選版邏輯同下載：四來源取最高＋驗簽） */
+ try{
+  const v=await fetchVersion();
+  document.getElementById("b").textContent="下載最新版 v"+v.nameVer;
+  document.getElementById("s").textContent="最新版 v"+v.nameVer+"，按下載後驗證 SHA-256 與簽章再下載。";
+ }catch(e){
+  document.getElementById("s").textContent="按下載後會先確認最新版本…";
+ }
+})();
 document.getElementById("b").onclick=async()=>{
  const b=document.getElementById("b"),s=document.getElementById("s");b.disabled=true;
  try{
