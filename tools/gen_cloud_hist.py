@@ -445,7 +445,11 @@ def gen_chips_night(old_data=None):
         "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "TXF"})
     dates = sorted({(r.get("日期") or "").strip() for r in rows if r.get("日期")})
     if not dates:
-        raise RuntimeError("夜盤三大法人無資料（來源可能限流/未公布）")
+        # 2026-12-27 實測 www 被 Cloudflare 403（海外 IP）、OpenAPI 無
+        # 夜盤三大法人、FinMind 夜盤法人需付費層：無替代來源，拋錯保留
+        # 舊包（不產價格-only 假包毒化 app 驗證），手機直連/快取為備援。
+        raise RuntimeError("夜盤三大法人無資料（www Cloudflare 限流、"
+                           "OpenAPI 無夜盤法人）保留舊包")
     date = dates[-1]
     def only(rs):
         return [r for r in rs if (r.get("日期") or "").strip() == date]
@@ -490,6 +494,25 @@ def gen_chips_night(old_data=None):
             return {"close": close, "ref": ref,
                     "chg": (close - ref) if ref else fnum(row.get("漲跌價")),
                     "pct": ((close - ref) / ref * 100) if ref else fnum(row.get("漲跌%"))}
+        except Exception:
+            pass
+        # www 被擋時價格退 OpenAPI DailyMarketReportFut 盤後列（歸屬日須符）
+        try:
+            oa = json.loads(fetch(
+                "https://openapi.taifex.com.tw/v1/DailyMarketReportFut"))
+            cands = [r for r in oa
+                     if str(r.get("Contract", "")).strip() == commodity
+                     and str(r.get("TradingSession", "")).strip() == "盤後"
+                     and str(r.get("Date", "")).strip() == date.replace("/", "")
+                     and re.fullmatch(r"\d{6}",
+                                      str(r.get("ContractMonth(Week)", "")).strip())]
+            if not cands:
+                return None
+            cands.sort(key=lambda r: str(r["ContractMonth(Week)"]))
+            r = cands[0]
+            return {"close": fnum(r.get("Last")), "ref": None,
+                    "chg": fnum(r.get("Change")),
+                    "pct": fnum(str(r.get("%", "")).replace("%", ""))}
         except Exception:
             return None
     data = {"date": date, "txf": txf, "mxf": mxf, "tmf": tmf, "opt": opt,
