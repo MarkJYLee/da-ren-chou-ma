@@ -1,52 +1,52 @@
 {
  "version": 1,
- "generatedAt": "2026-12-28T09:00:17+08:00",
+ "generatedAt": "2026-12-28T22:30:09+08:00",
  "note": "公開非敏感行情歷史小包（法人/指數K/月營收/分時備份），不含個人設定、自選或Key",
  "packs": {
   "inst": {
    "file": "inst_latest.json",
-   "dataDate": "20261224",
-   "rows": 2174,
-   "bytes": 261820,
-   "sha256": "8847fdc0a7d6c1e045bbf528976541aefd00f88723f02d2567a7450daa9d74c0",
-   "fnv1a": "b83a460e",
-   "updatedAt": "2026-12-25T21:54:04+08:00"
+   "dataDate": "20261228",
+   "rows": 2160,
+   "bytes": 262201,
+   "sha256": "a20512ad39b21d6979674548afe4d6795fb94ddd63264d09c4c7054a82bd71d6",
+   "fnv1a": "7d237c52",
+   "updatedAt": "2026-12-28T22:30:09+08:00"
   },
   "index_k": {
    "file": "index_k.json",
-   "dataDate": "20261224",
-   "rows": 559,
-   "bytes": 45695,
-   "sha256": "38b1347e1d4e7c2f92224ab114f9c90aacfe2793d2d6b46191c18693c4c6e1d0",
-   "fnv1a": "37683c75",
-   "updatedAt": "2026-12-25T21:54:04+08:00"
+   "dataDate": "20261228",
+   "rows": 560,
+   "bytes": 45774,
+   "sha256": "cec0f58aded2c1c30d0b38d8e45bf4060f0cc35aa72c5ac252a63902e0cbae95",
+   "fnv1a": "d6f8ab36",
+   "updatedAt": "2026-12-28T22:30:09+08:00"
   },
   "revenue": {
    "file": "revenue_latest.json",
    "dataDate": "202611",
-   "rows": 1873,
-   "bytes": 55956,
-   "sha256": "e891a02580e3f03488048809531b478db85a7b2dd5888dcf4ae43f29ef484395",
-   "fnv1a": "9dd6220e",
-   "updatedAt": "2026-12-25T21:54:04+08:00"
+   "rows": 1875,
+   "bytes": 56014,
+   "sha256": "518ad909beaff9545b41cde88db497d9b10880a7a1b5c9c2855de242129f59e3",
+   "fnv1a": "d71cb7a6",
+   "updatedAt": "2026-12-28T22:30:09+08:00"
   },
   "intraday_taiex": {
    "file": "intraday_taiex.json",
-   "dataDate": "20261224",
-   "rows": 1351,
-   "bytes": 58871,
-   "sha256": "b8f68f9ad2fa7a201ad9b50e10439f4c530656cc98c70bece7ee2aca16c525ee",
-   "fnv1a": "de371853",
-   "updatedAt": "2026-12-26T09:06:53+08:00"
+   "dataDate": "20261228",
+   "rows": 1622,
+   "bytes": 70659,
+   "sha256": "6a03191df666cd3d5207b857657eb1684fb99d9df11c0c179567f6851ed2e7ad",
+   "fnv1a": "500d706f",
+   "updatedAt": "2026-12-28T22:30:09+08:00"
   },
   "intraday_otc": {
    "file": "intraday_otc.json",
-   "dataDate": "20261224",
-   "rows": 270,
-   "bytes": 9717,
-   "sha256": "cbd74edb631b4fa2a117e5e5ab0b113e2507f59c387fcbaa5d4c75431e8255b6",
-   "fnv1a": "0c85dbeb",
-   "updatedAt": "2026-12-25T22:21:25+08:00"
+   "dataDate": "20261228",
+   "rows": 540,
+   "bytes": 19331,
+   "sha256": "bd1799fd2eed62468e60516e5298b0f595f00aed6ab1167480d1238cde81548e",
+   "fnv1a": "37190921",
+   "updatedAt": "2026-12-28T22:30:09+08:00"
   },
   "intraday_txf_night": {
    "file": "intraday_txf_night.json",
