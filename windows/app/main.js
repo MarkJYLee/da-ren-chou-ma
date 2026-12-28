@@ -28,8 +28,8 @@ const https = require("https");
 const zlib = require("zlib");
 const crypto = require("crypto");
 
-const BUILTIN_ASSET_VERSION = 209;
-const SHELL_VERSION = 4;
+const BUILTIN_ASSET_VERSION = 210;
+const SHELL_VERSION = 5;
 const DESKTOP_VERSION_NAME = "Windows v" + SHELL_VERSION;
 /* appVersion 版號刻意高於手機 versionCode：桌面版不裝 APK，
  * 檢查更新只會提示介面熱更新，不會誤觸下載安裝套件。 */
@@ -517,6 +517,7 @@ function closeVerify(state, msg) {
   if (verifyDone) return;
   verifyDone = true;
   if (verifyTimer) { clearInterval(verifyTimer); verifyTimer = null; }
+  try { session.defaultSession.webRequest.onBeforeRequest(null); } catch (e) {} // v210 清驗證攔截器
   const w = verifyWin; verifyWin = null;
   if (w && !w.isDestroyed()) w.close();
   evalJs("window.__taifexVerifyCb && window.__taifexVerifyCb(" +
@@ -1229,7 +1230,7 @@ function registerIpc() {
           shell.openExternal(String(a[0])).catch(() => {});
           ev.returnValue = "browser"; return;
         case "pipPermissionStatus": ev.returnValue = "unsupported"; return;
-        case "canDrawOverlays": ev.returnValue = true; return;
+        case "canDrawOverlays": ev.returnValue = false; return; // v210 與 Android 一致
         case "enterPip": ev.returnValue = "unsupported"; return;
         case "downloadedApkInfo": ev.returnValue = 0; return;
         default: ev.returnValue = null; return;

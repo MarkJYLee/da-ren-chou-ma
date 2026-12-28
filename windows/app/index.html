@@ -1807,6 +1807,7 @@ async function loadFugleIntraday(code, onProgress, opts) {
   const fresh = [];
   let offset = 0, pages = 0, complete = false, waits = 0;
   while (pages < 160) {
+    if (opts && opts.seq != null && opts.seq !== stockSeq) throw new Error("stale stock"); // v210 切股中止補齊
     let page;
     try {
       page = await fugleGet("intraday/trades/" + code + "?limit=500&offset=" + offset);
@@ -3389,7 +3390,7 @@ async function fetchTwnQuote(force) {
       try { return await fetchFutunnTwn(); }
       catch(e2) { throw new Error("富台指抓取失敗（HiStock：" + e1.message + "；富途：" + e2.message + "）"); }
     }
-  }, force ? {force: true} : null);
+  }, force ? {force: true, seq} : {seq});
 }
 function twnSrcLabel(q) {
   if (!q) return "HiStock";
@@ -3452,7 +3453,7 @@ async function fetchNaverKospi(force) {
     const q = parseNaverKospi(JSON.parse(r.body));
     if (!q) throw new Error("Naver KOSPI 解析失敗");
     return q;
-  }, force ? {force: true} : null);
+  }, force ? {force: true, seq} : {seq});
 }
 // v110 日股/韓股個股來源實測（2026/12/25 盤中13:02 JST）：
 // 日股免費真即時不存在——Naver worldstock delayTime=15（12:47報價）、
@@ -3511,7 +3512,7 @@ async function fetchNaverJpQuotes(symbols, force) {
     const out = parseNaverJpQuotes(JSON.parse(r.body));
     if (!Object.keys(out).length) throw new Error("Naver日股無資料");
     return out;
-  }, force ? {force: true} : null);
+  }, force ? {force: true, seq} : {seq});
 }
 async function fetchNaverKrQuotes(symbols, force) {
   const codes = symbols.filter(x => /\.KS$/.test(x)).map(x => x.replace(/\.KS$/, ""));
@@ -3522,7 +3523,7 @@ async function fetchNaverKrQuotes(symbols, force) {
     const out = parseNaverKrQuotes(JSON.parse(r.body));
     if (!Object.keys(out).length) throw new Error("Naver韓股無資料");
     return out;
-  }, force ? {force: true} : null);
+  }, force ? {force: true, seq} : {seq});
 }
 // 日/韓清單覆蓋：Naver與Yahoo取成交時間較新者（同舊不換），標來源
 async function overlayNaverJpKr(rows, sub, force) {
@@ -3557,7 +3558,7 @@ async function fetchJpxNikkei(force) {
     const q = parseJpxNikkei(r.body);
     if (!q) throw new Error("JPX 日經225解析失敗");
     return q;
-  }, force ? {force: true} : null);
+  }, force ? {force: true, seq} : {seq});
 }
 function parseHistockNikkei(html, nowMs) {
   if (!html || !(html.includes("(NIKKEI)") || html.includes("日本日經"))) return null;
@@ -3589,7 +3590,7 @@ async function fetchHistockNikkei(force) {
     const q = parseHistockNikkei(r.body);
     if (!q) throw new Error("HiStock 日經225解析失敗");
     return q;
-  }, force ? {force: true} : null);
+  }, force ? {force: true, seq} : {seq});
 }
 // 日經主備援：HiStock 即時主來源；失敗切 JPX（約15分延遲），
 // HiStock 報價逾20分舊（盤後/異常）時亦抓 JPX 取時間較新者；
@@ -6618,7 +6619,7 @@ const MKT_HEAT_SHORT = {金融保險:"金融",電子通路:"通路",資訊服務
 function mktHeatLabel(s) {
   const wPx = s.w * 3.4, hPx = s.h * 3.4; // treemap 座標 100x100、容器~340px
   if (wPx < 22 || hPx < 18) return {tier: "none", name: "", pct: false, amt: false, fs: 0, subFs: 0};
-  let name = s.name;
+  let name = String((s && s.name) || "");
   let fs = Math.min(17, (wPx - 6) / Math.max(1, name.length), hPx / 1.9);
   if (fs < 10.5 && MKT_HEAT_SHORT[name]) { // 擠不下全名改縮寫
     name = MKT_HEAT_SHORT[name];
@@ -8351,8 +8352,8 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    apkUrl 可為 .apk 直連或 .apk.b64（base64 文字，原生下載後解碼，
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
-const APP_VERSION_CODE = 130, APP_VERSION_NAME = "0.3.23";
-const ASSET_VERSION = 209; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
+const ASSET_VERSION = 210; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -9433,6 +9434,8 @@ async function buildSettingsBackupAsync() {
   } else {
     throw new Error("此環境不支援 Key 加密備份，請取消勾選後再備份");
   }
+  const _pa = $("#backupKeyPassword"), _pb = $("#backupKeyPassword2");
+  if (_pa) _pa.value = ""; if (_pb) _pb.value = ""; // v210 用畢清密碼欄
   obj.encryptedKeys = enc;
   obj.note = "含以備份密碼加密的富果/Finnhub API Key（AES-256-GCM）；還原需輸入備份密碼";
   return obj;
@@ -9457,6 +9460,7 @@ async function decryptPendingKeysUI() {
       r = await decryptKeysWeb(pw, pendingEncryptedKeys);
   } catch(e) { r = "error"; }
   if (r === "ok") {
+    const _rp = $("#restoreKeyPassword"); if (_rp) _rp.value = "";
     pendingEncryptedKeys = null;
     _fugleKeyCache = null; _finnhubKeyCache = null; // 重新讀取還原後的 Key
     render();
@@ -9775,15 +9779,18 @@ async function downloadSettingsUI() {
     Native.fileBackup(el.value);
     return;
   }
+  let _dlUrl = "";
   try { // PWA/瀏覽器備援
     const blob = new Blob([el.value], {type: "application/json"});
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    _dlUrl = URL.createObjectURL(blob);
+    a.href = _dlUrl;
     a.download = "da-ren-chou-ma-settings.json";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch(e) {} }, 1000);
     if (m) m.textContent = "已嘗試下載 JSON；若未跳下載，改用複製貼上存 Drive。";
-  } catch(e) { if (m) m.textContent = "下載不支援，請改用複製貼上存 Drive。"; }
+  } catch(e) { if (_dlUrl) { try { URL.revokeObjectURL(_dlUrl); } catch(e2) {} }
+    if (m) m.textContent = "下載不支援，請改用複製貼上存 Drive。"; }
 }
 function importSettingsUI() {
   const el = $("#backupText"), m = $("#backupMsg");
@@ -9993,16 +10000,8 @@ function pipStatus() {
   try { return (hasNative && Native.pipPermissionStatus) ? Native.pipPermissionStatus() : null; }
   catch(e) { return null; }
 }
-function overlayStatus() {
-  try { return (hasNative && Native.canDrawOverlays) ? Native.canDrawOverlays() : null; }
-  catch(e) { return null; }
-}
 function openPipSettings() {
   if (hasNative && Native.openPipSettings) { try { Native.openPipSettings(); } catch(e) {} }
-}
-function requestOverlayPermission() {
-  if (hasNative && Native.requestOverlayPermission) { try { Native.requestOverlayPermission(); return; } catch(e) {} }
-  openOverlaySettings();
 }
 function enterOwnPip() {
   if (hasNative && Native.enterPip) {
@@ -10019,9 +10018,8 @@ window.__pipMode = function(on) { /* 原生通知 PiP 進出，設定頁狀態�
 function openYouTubePip() {
   const url = ytUrl();
   if (hasNative && Native.openYouTubePip) {
-    // 看盤不中斷整合：重疊權限未允許時先提示（不擋開啟，自動切回可能被擋）
-    if (overlayStatus() === false)
-      toastMsg("尚未允許「重疊其他應用程式」，自動切回可能被系統擋下；可至設定頁開啟");
+    // v210：重疊權限已移除，自動切回可能被擋，提示手動切回
+    toastMsg("開啟直播後約 3 秒嘗試切回；若未自動切回，請手動切回本 app");
     let res = "";
     try { res = Native.openYouTubePip(url); } catch(e) { res = String(e); }
     if (res !== "youtube" && res !== "browser") {
@@ -10032,24 +10030,18 @@ function openYouTubePip() {
   try { window.open(url, "_blank"); } catch(e) {}
   return "browser";
 }
-function permCardHtml(overlay) {
+function permCardHtml() {
   const pip = pipStatus();
   const pipTxt = pip === null ? "需安裝 v0.2.83 以上 app 才能查詢／請求"
     : pip === "allowed" ? "已允許（可進入子母畫面）"
     : pip === "denied" ? "未允許，請點下方按鈕到系統設定開啟"
     : "此裝置不支援子母畫面";
-  const ovTxt = overlay === null ? "需安裝新版 app 才能查詢"
-    : overlay ? "已允許（自動切回較可靠）" : "未允許，自動切回可能被系統擋下";
   return "<div class=\"dyn-line\" data-dyn=\"1\"><b>子母畫面（PiP）權限</b>：" + pipTxt + "</div>" +
     "<div class=\"flex mt\"><button class=\"btn\" onclick=\"openPipSettings()\">開啟子母畫面設定</button>" +
     "<button class=\"btn\" onclick=\"enterOwnPip()\">進入子母畫面</button></div>" +
-    "<div class=\"dyn-line\" data-dyn=\"1\"><b>重疊其他應用程式權限</b>：" + ovTxt + "</div>" +
-    "<div class=\"flex mt\"><button class=\"btn\" onclick=\"requestOverlayPermission()\">" +
-    (overlay ? "開啟重疊權限設定" : "請求重疊權限") + "</button></div>" +
-    "<div class=\"small mt\">兩者皆為系統特殊存取權，點按鈕會開啟系統設定頁，請在該頁允許後返回（狀態會自動更新）。</div>";
+    "<div class=\"small mt\">子母畫面為系統特殊存取權，點按鈕會開啟系統設定頁，請在該頁允許後返回（狀態會自動更新）。</div>";
 }
 function ytCard() {
-  const overlay = hasNative && Native.canDrawOverlays ? Native.canDrawOverlays() : null;
   return "<div class=\"card\"><b>看盤不中斷（YouTube 直播）</b>" +
   "<div class=\"small\">自訂清單頁紅色按鈕開啟的直播連結，存手機本機。點按後開 YouTube 直播、" +
   "約 3 秒自動切回本 app，直播縮成子母畫面浮在報價上方（需 YouTube 子母畫面權限開啟，" +
@@ -10059,7 +10051,7 @@ function ytCard() {
   "<div class=\"flex mt\"><button class=\"btn pri\" onclick=\"saveYtUrl()\">儲存連結</button>" +
   "<button class=\"btn\" onclick=\"resetYtUrl()\">還原預設</button></div>" +
   "<div id=\"ytMsg\" class=\"small mt\"></div>" +
-  permCardHtml(overlay) +
+  permCardHtml() +
   "</div>";
 }
 function saveYtUrl() {
@@ -10074,11 +10066,6 @@ function saveYtUrl() {
 function resetYtUrl() {
   store.set("yt_live_url", "");
   render();
-}
-function openOverlaySettings() {
-  if (hasNative && Native.openOverlaySettings) {
-    try { Native.openOverlaySettings(); } catch(e) {}
-  }
 }
 function toastMsg(msg) {
   try { if (hasNative && Native.toast) { Native.toast(msg); return; } } catch(e) {}
@@ -10135,7 +10122,7 @@ async function loadStockData(force) {
       renderStockBody();
       const data = await loadFugleIntraday(stock.code, (pages, n, note) => {
         if (!stale()) setStockMsg(note || ("富果逐筆回補中…第 " + pages + " 批，約 " + fmt(n) + " 筆"));
-      }, force ? {force: true} : null);
+      }, force ? {force: true, seq} : {seq});
       if (stale()) return;
       S.intraday = data;
     } else {
@@ -10397,7 +10384,7 @@ function addCustomBranch() {
   saveBranchFilter(f); render();
 }
 function setBranchMode(mode) { const f = branchFilter(); f.mode = mode; saveBranchFilter(f); render(); }
-function setBranchThreshold(v) { const f = branchFilter(); f.threshold = Math.max(0, parseFloat(v) || 0); saveBranchFilter(f); }
+function setBranchThreshold(v) { const f = branchFilter(); f.threshold = Math.max(0, parseFloat(v) || 0); saveBranchFilter(f); render(); }
 function clearBranchSelected() { const f = branchFilter(); f.selected = []; saveBranchFilter(f); render(); }
 function setBranchStreak(patch) { const f = branchFilter(); Object.assign(f, patch); saveBranchFilter(f); render(); }
 function branchNameMatch(name, sel) {
@@ -13968,7 +13955,7 @@ document.addEventListener("visibilitychange", () => {
     if (instVisible()) instAutoCheck();
     if (marketVisible()) loadMarket(false);
     autoUpdateOnVisible();
-    if (S.tab === "settings" && !S.stock && !S.intlStock) render(); // 回前景刷新 PiP/重疊權限狀態
+    if (S.tab === "settings" && !S.stock && !S.intlStock) render(); // 回前景刷新 PiP 權限狀態
     if (S.intlStock && S.intlPeriod === "分時") loadIntlStockData();
     else if (S.stock && S.period === "分時" && isTradingHours()) loadStockData(); }
 });
