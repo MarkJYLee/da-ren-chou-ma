@@ -832,10 +832,14 @@ function fugleKey() {
   return _fugleKeyCache;
 }
 function setFugleKey(v) {
-  _fugleKeyCache = v || "";
-  if (hasNative) return Native.secretSet(v);
-  v ? localStorage.setItem("fugle_key", v) : localStorage.removeItem("fugle_key");
-  return "ok";
+  v = v || "";
+  try {
+    const r = hasNative ? Native.secretSet(v)
+      : (v ? localStorage.setItem("fugle_key", v)
+           : localStorage.removeItem("fugle_key"), "ok");
+    if (r === "ok") _fugleKeyCache = v; // 寫入成功才更新快取，失敗不冒充已儲存
+    return r;
+  } catch(e) { return String(e && e.message || e); }
 }
 function finnhubKey() {
   if (_finnhubKeyCache != null) return _finnhubKeyCache;
@@ -844,10 +848,15 @@ function finnhubKey() {
   return _finnhubKeyCache;
 }
 function setFinnhubKey(v) {
-  _finnhubKeyCache = v || "";
-  if (hasNative && Native.secretSetNamed) return Native.secretSetNamed("finnhub", v);
-  v ? localStorage.setItem("finnhub_key", v) : localStorage.removeItem("finnhub_key");
-  return "ok";
+  v = v || "";
+  try {
+    const r = hasNative && Native.secretSetNamed
+      ? Native.secretSetNamed("finnhub", v)
+      : (v ? localStorage.setItem("finnhub_key", v)
+           : localStorage.removeItem("finnhub_key"), "ok");
+    if (r === "ok") _finnhubKeyCache = v;
+    return r;
+  } catch(e) { return String(e && e.message || e); }
 }
 /* 大戶門檻（單筆張數），使用者可自訂，預設 50，範圍 1–1000。
    僅適用富果逐筆版；Yahoo 量價推估版維持分鐘量中位數2倍口徑。 */
@@ -1699,6 +1708,7 @@ function fugleCacheClone(entry, stale) {
   return d;
 }
 async function fugleCached(path, fetcher, opts) {
+  if (opts && opts.noCache) return fetcher(); // Key測試等直連，不吃舊Key快取
   const kind = fugleCacheKind(path);
   const entry = kind ? fugleCachePeek(path) : null;
   if (entry && !(opts && opts.force) &&
@@ -1880,11 +1890,12 @@ function yahooCacheTtl(range, interval) {
   return 300000; // 日/週/月K、均量
 }
 async function fugleGet(path, opts) {
-  return fugleCached("stock/" + path, () => fugleFetch("stock/" + path), opts);
+  return fugleCached("stock/" + path,
+    () => fugleFetch("stock/" + path, opts && opts.key), opts);
 }
-async function fugleFetch(path) {
+async function fugleFetch(path, keyOverride) {
   const r = await httpGet("https://api.fugle.tw/marketdata/v1.0/" + path,
-    {"X-API-KEY": fugleKey()});
+    {"X-API-KEY": keyOverride != null ? keyOverride : fugleKey()});
   if (r.status === 429) { fugle429Until = Date.now() + 60000; const e = new Error("富果 API 達每分鐘上限（429），稍後自動再試"); e.code = 429; throw e; }
   if (r.status === 401 || r.status === 403) { const e = new Error("富果 API Key 無效或無權限（" + r.status + "），請到設定頁確認"); e.code = r.status; throw e; }
   if (r.status !== 200) throw new Error("富果 API 錯誤 " + r.status);
@@ -3510,12 +3521,15 @@ function intlPriceSuffix(sym) { return isYieldSymbol(sym) ? "%" : ""; }
 // Finnhub 免費即時（需使用者自備 Key，60次/分）：覆蓋美股個股、台積電ADR
 // 與虛擬貨幣（BINANCE:<幣>USDT，失敗保留 Yahoo，不假造）
 async function finnhubQuote(symbol, key, opts) { // 當天暫存、20秒 TTL（比照富果 quote）
-  return extCached("finnhub", symbol, 20000, async () => {
+  const fetcher = async () => {
     const r = await httpGet("https://finnhub.io/api/v1/quote?symbol=" +
       encodeURIComponent(symbol) + "&token=" + encodeURIComponent(key), {});
     if (r.status !== 200) { const e = new Error("Finnhub 錯誤 " + r.status); e.code = r.status; throw e; }
     return JSON.parse(r.body);
-  }, opts);
+  };
+  // Key 連線測試不可吃舊 Key 快取/共用請求，否則失敗的新 Key 會誤判成功
+  if (opts && opts.noCache) return fetcher();
+  return extCached("finnhub", symbol, 20000, fetcher, opts);
 }
 function epochSec(v) { // 統一秒：來源偶回毫秒/微秒或字串，先正規化再比較
   let n = Number(v);
@@ -9026,7 +9040,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 222; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 223; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -9864,6 +9878,7 @@ async function cloudHistManifest() { // CDN與raw都看、取 generatedAt 較新
 }
 function cloudHistValid(name, data, dataDate) {
   if (!data || typeof data !== "object") return false;
+  dataDate = String(dataDate || "").replace(/\D/g, ""); // manifest日期格式正規化
   if (name === "inst") return /^\d{8}$/.test(data.date || "") && data.date === dataDate &&
     Array.isArray(data.rows) && data.rows.length > 500 &&
     data.rows.every(r => r && r.code && r.name);
@@ -10505,7 +10520,7 @@ function renderSettings() {
   fontCard() +
   thresholdCard() +
   ytCard() +
-  "<div class=\"card\"><b>富果 API Key</b><div class=\"small\">大戶／散戶逐筆分時需要你自己的富果 MarketData API Key。Key 以 Android Keystore 加密存在手機本機，不會上傳任何地方。未設定時大戶／散戶自動退回 Yahoo 量價推估版並標示。</div>" +
+  "<div class=\"card\"><b>富果 API Key</b><div class=\"small\">大戶／散戶逐筆分時需要你自己的富果 MarketData API Key。Key 以 Android Keystore 加密存在手機本機，不會上傳任何地方。未設定時大戶／散戶自動退回 Yahoo 量價推估版並標示。填入新 Key 後按「測試連線」，成功會自動儲存；失敗不儲存並保留原 Key，如仍要儲存可按「儲存」。</div>" +
   "<div class=\"mt\"><input type=\"password\" id=\"fugleKeyInput\" placeholder=\"" + (has ? "已設定（輸入新 Key 可覆蓋）" : "貼上富果 API Key") + "\"></div>" +
   "<div class=\"flex mt\"><button class=\"btn pri\" onclick=\"saveKey()\">儲存</button>" +
   "<button class=\"btn\" onclick=\"testKey()\">測試連線</button>" +
@@ -10553,10 +10568,10 @@ function showKeyPrompt() {
   let body = "<div class=\"upd-notes\">申請免費 API Key 可取得更佳體驗；Key 只貼在 app 設定頁、加密存在手機本機，請勿傳到聊天室。</div>";
   if (miss.includes("fugle")) body += "<div class=\"upd-notes\"><b>富果 API Key</b>：台股即時報價、逐筆與大戶／散戶分時。" +
     "<br>申請：到 <b>developer.fugle.tw</b> 註冊帳號，申請 MarketData API Key（免費方案）。" +
-    "<br>設定：取得後到「設定」頁的「富果 API Key」欄位貼上並儲存。</div>";
+    "<br>設定：取得後到「設定」頁的「富果 API Key」欄位貼上後按「測試連線」，成功會自動儲存。</div>";
   if (miss.includes("finnhub")) body += "<div class=\"upd-notes\"><b>Finnhub API Key</b>：美股個股、台積電 ADR 與虛擬貨幣即時報價。" +
     "<br>申請：到 <b>finnhub.io</b> 註冊帳號，取得 API Key（免費方案）。" +
-    "<br>設定：取得後到「設定」頁的「Finnhub API Key」欄位貼上並儲存。</div>";
+    "<br>設定：取得後到「設定」頁的「Finnhub API Key」欄位貼上後按「測試連線」，成功會自動儲存。</div>";
   const mask = document.createElement("div");
   mask.className = "upd-mask"; mask.id = "keyMask";
   mask.innerHTML = "<div class=\"upd-box\"><h2>建議申請 API Key</h2>" + body +
@@ -10573,7 +10588,7 @@ function finnhubCard() {
   const has = !!finnhubKey();
   return "<div class=\"card\"><b>Finnhub API Key（美股即時，選填）</b>" +
   "<div class=\"small\">免費方案美股與虛擬貨幣即時報價（60次/分、個人使用），到 finnhub.io 註冊取得。" +
-  "填入後國際股市美股個股與台積電ADR改即時，其餘維持 Yahoo 延遲；日韓股免費即時來源稀少，維持延遲。" +
+  "填入後國際股市美股個股與台積電ADR改即時，其餘維持 Yahoo 延遲；日韓股免費即時來源稀少，維持延遲。填入新 Key 後按「測試連線」，成功會自動儲存；失敗不儲存並保留原 Key，如仍要儲存可按「儲存」。" +
   "Key 以 Android Keystore 加密存在手機本機。</div>" +
   "<div class=\"mt\"><input type=\"password\" id=\"finnhubKeyInput\" placeholder=\"" +
   (has ? "已設定（輸入新 Key 可覆蓋）" : "貼上 Finnhub API Key") + "\"></div>" +
@@ -10592,11 +10607,30 @@ function saveFinnhubKey() {
 }
 function clearFinnhubKey() { setFinnhubKey(""); S.intl = null; render(); }
 async function testFinnhubKey() {
-  const el = $("#fhMsg"); el.textContent = "測試中…";
+  const el = $("#fhMsg"), input = $("#finnhubKeyInput");
+  const entered = input ? input.value.trim() : "", saved = finnhubKey();
+  const candidate = entered || saved, isNew = !!entered && entered !== saved;
+  if (!candidate) { el.textContent = "請先輸入 Key"; return; }
+  el.textContent = "測試中…";
   try {
-    const q = parseFinnhubQuote(await finnhubQuote("AAPL", finnhubKey(), {force: true}));
-    el.textContent = q ? "連線成功：AAPL 即時 " + q.price : "無資料，請確認 Key";
-  } catch(e) { el.innerHTML = "<span class=\"err\">" + esc(e.message) + "</span>"; }
+    const q = parseFinnhubQuote(await finnhubQuote("AAPL", candidate,
+      {force: true, noCache: true}));
+    if (!q) throw new Error("無資料，請確認 Key");
+    if (!isNew) { el.textContent = "連線成功：AAPL 即時 " + q.price + "（已儲存的 Key）"; return; }
+    const r = setFinnhubKey(candidate);
+    if (r !== "ok") {
+      el.innerHTML = "<span class=\"err\">連線成功，但自動儲存失敗：" + esc(r) + "</span>";
+      return;
+    }
+    S.intl = null;
+    const msg = "連線成功：AAPL 即時 " + q.price + "，已自動加密儲存";
+    el.textContent = msg;
+    setTimeout(() => { render(); const m2 = $("#fhMsg"); if (m2) m2.textContent = msg; }, 600);
+  } catch(e) {
+    el.innerHTML = "<span class=\"err\">測試失敗：" + esc(e.message) + "</span>" +
+      (isNew ? "。未儲存新 Key" + (saved ? "，原 Key 保留" : "") +
+        "；如仍要儲存，請按「儲存」。" : "");
+  }
 }
 function saveThreshold(v) {
   const el = $("#thrMsg");
@@ -10618,12 +10652,33 @@ async function saveKey() {
 }
 function clearKey() { setFugleKey(""); fugleWsStop(); render(); }
 async function testKey() {
-  const el = $("#keyMsg"); el.textContent = "測試中…";
+  const el = $("#keyMsg"), input = $("#fugleKeyInput");
+  const entered = input ? input.value.trim() : "", saved = fugleKey();
+  const candidate = entered || saved, isNew = !!entered && entered !== saved;
+  if (!candidate) { el.textContent = "請先輸入 Key"; return; }
+  el.textContent = "測試中…";
   try {
-    const q = await fugleGet("intraday/quote/0050", {force: true});
-    el.textContent = "連線成功：0050 " + (q.date || "") + " 收盤 " + (q.closePrice != null ? q.closePrice : "--") +
-      "，總量 " + fmt((q.total && q.total.tradeVolume) || 0) + " 張";
-  } catch(e) { el.innerHTML = "<span class=\"err\">" + esc(e.message) + "</span>"; }
+    // 直連候選 Key，不走 fugleGet 快取/冷卻退回，避免舊資料誤判新 Key 成功
+    const q = await fugleFetch("stock/intraday/quote/0050", candidate);
+    if (!q || (!q.date && q.closePrice == null)) throw new Error("無資料，請確認 Key");
+    const detail = "連線成功：0050 " + (q.date || "") + " 收盤 " +
+      (q.closePrice != null ? q.closePrice : "--") + "，總量 " +
+      fmt((q.total && q.total.tradeVolume) || 0) + " 張";
+    if (!isNew) { el.textContent = detail + "（已儲存的 Key）"; return; }
+    const r = setFugleKey(candidate);
+    if (r !== "ok") {
+      el.innerHTML = "<span class=\"err\">連線成功，但自動儲存失敗：" + esc(r) + "</span>";
+      return;
+    }
+    fugleWsStop(); // 換Key舊連線作廢
+    const msg = detail + "，已自動加密儲存";
+    el.textContent = msg;
+    setTimeout(() => { render(); const m2 = $("#keyMsg"); if (m2) m2.textContent = msg; }, 600);
+  } catch(e) {
+    el.innerHTML = "<span class=\"err\">測試失敗：" + esc(e.message) + "</span>" +
+      (isNew ? "。未儲存新 Key" + (saved ? "，原 Key 保留" : "") +
+        "；如仍要儲存，請按「儲存」。" : "");
+  }
 }
 /* ============ v212 CT三層載入：手機優先/尾根自組/富果WS＋上限 ============
    ①先畫本機最完整（agg快取/自選縮圖/種子/SWR K），背景比對補新，
