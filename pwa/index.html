@@ -351,7 +351,30 @@ a{color:var(--blu)}
 .mkt-card-name{font-size:calc(12.5px*var(--fs));color:var(--mut);white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .mkt-card-px{font-size:min(calc(19px*var(--fs)),5.4vw);font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mkt-card-chg{font-size:calc(11px*var(--fs));font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#cvMkt{height:260px}
+#cvMkt,#cvMktUs{height:260px}
+/* v218 大盤雙分頁固定在標題下方（header 本身 sticky，不跟著捲動） */
+.mkt-subtabs{display:flex;gap:26px;margin-top:6px}
+.mkt-subtabs button{background:none;border:none;border-bottom:2px solid transparent;color:var(--mut);font-size:calc(15px*var(--fs));padding:6px 1px 5px;white-space:nowrap}
+.mkt-subtabs button.on{color:var(--tx);font-weight:800;border-bottom-color:var(--yel)}
+/* v218 美股排版寬度照籌碼K截圖：三卡滿寬三等分、期貨列名稱/價/漲跌三欄、
+   焦點個股名稱/股價/漲跌幅/總市值四欄比例 */
+.mkt-us-cards{gap:2px;margin:10px -12px 0}
+.mkt-us-cards .mkt-card{border-radius:0;border-left:none;border-right:none;padding:10px 2px 12px}
+.mkt-us-cards .mkt-card-name{font-size:calc(14px*var(--fs));color:var(--tx)}
+.mkt-us-cards .mkt-card-px{font-size:min(calc(22px*var(--fs)),6vw)}
+.mkt-us-cards .mkt-card-chg{font-size:calc(12px*var(--fs))}
+.mkt-card-etf{font-size:calc(12px*var(--fs));font-weight:700;margin-top:2px;white-space:nowrap}
+.mkt-us-etf{font-size:calc(12px*var(--fs));font-weight:700}
+.mkt-us-row{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,1.25fr);gap:6px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);font-size:calc(15px*var(--fs));font-variant-numeric:tabular-nums;cursor:pointer}
+.mkt-us-row .nm{color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mkt-us-row .px,.mkt-us-row .chg{text-align:right;white-space:nowrap}
+.mkt-us-focus-head,.mkt-us-focus-row{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.85fr) minmax(0,.85fr) minmax(0,1fr);gap:6px;align-items:center;font-variant-numeric:tabular-nums}
+.mkt-us-focus-head{color:var(--mut);font-size:calc(12.5px*var(--fs));padding:6px 2px}
+.mkt-us-focus-row{padding:10px 2px;border-bottom:1px solid var(--line);font-size:calc(15px*var(--fs));cursor:pointer}
+.mkt-us-focus-head span:not(:first-child),.mkt-us-focus-row .num{text-align:right;white-space:nowrap}
+.mkt-us-focus-row .nm{color:var(--tx);line-height:1.3;min-width:0;overflow-wrap:anywhere}
+.mkt-us-focus-row .sym{color:var(--mut);font-size:calc(12px*var(--fs))}
+.mkt-us-focus-row .chg2{line-height:1.3}
 .mkt-bar-row{display:flex;align-items:center;gap:7px;padding:3px 0;font-size:calc(13px*var(--fs));font-variant-numeric:tabular-nums}
 .mkt-bar-name{flex:0 0 92px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .mkt-bar-track{flex:1;height:13px;background:var(--track);border-radius:3px;overflow:hidden}
@@ -566,9 +589,9 @@ function bigCachePersist(k, v) {
   if (idbFailed) { legacyStoreSet(k, v); return; }
   if (!idbReady) return; // ready 後由 init 統一 flush dirty；關閉前由下方 flush 保底
   const e = bigMem.get(k);
-  if (e && v && e.v === v) e.dirty = false; // v209 已排入 IDB 寫入清 dirty；v 空（刪除）或 entry 已換新值不清
+  // v218 Gemini P1：IDB 寫入成功才清 dirty，失敗保留供 flush 保底（entry 換新值不清）
   idbOp(os => { if (v) os.put({k, v, ts: e ? e.ts : Date.now(), at: e ? e.at : Date.now()});
-    else os.delete(k); });
+    else os.delete(k); }).then(ok => { if (ok && e && v && e.v === v) e.dirty = false; });
 }
 function bigCacheFlushPending() { // v195 IDB 就緒前關 App：dirty 先寫 legacy 保底，init 遷移會接回
   if (idbReady || idbFailed) return;
@@ -1254,7 +1277,7 @@ const S = {
   pollTimer: null, pollDelayMs: 30000, pollNote: "", lastUpdatedAt: null, updating: false, loading: false,
   stockMsg: "", stockError: "", loadingStock: "",
   industry: {}, industryLoaded: false, industryLoading: false, industryTriedAt: 0, industryComplete: false,
-  mkt: {card: "taiex", subTab: store.get("mkt_subtab") === "us" ? "us" : "tw", idx: {}, txf: null, twn: null, twnDay: null, twnNight: null, sub: null, quotes: [], orders: null, loading: false, updatedAt: null, err: "", us: {card: "^IXIC", quotes: {}, intra: {}, focus: "focus", caps: {}, loading: false, updatedAt: null, err: ""}},
+  mkt: {card: "taiex", subTab: store.get("mkt_subtab") === "us" ? "us" : "tw", idx: {}, txf: null, twn: null, twnDay: null, twnNight: null, sub: null, quotes: [], orders: null, loading: false, updatedAt: null, err: "", us: {card: "^IXIC", quotes: {}, intra: {}, focus: "focus", caps: {}, etf: {}, loading: false, updatedAt: null, err: ""}},
   chips: {loading:false, updatedAt:null, night:null, day:null, margin:null, gov:null, err:{}, retailHist:null, verifyMsg:""},
   news: {kind:null, items:[], loading:false, updatedAt:null, err:"", note:""}, // 今日建議 盤前重點/即時新聞
   brief: {weather:[], topNews:[], econ:[], twHol:[], loading:false, updatedAt:null, err:""}, // 盤前重點 天氣/重要新聞/自動事件
@@ -2243,12 +2266,13 @@ function axisTickLabel(axis, m) {
   return axis.hourly ? String(Math.floor(c / 60)) :
     axis.span > 780 ? pad(Math.floor(c / 60)) + ":00" : pad(Math.floor(c / 60));
 }
-function gridTime(ctx, w, h, axis) {
+function gridTime(ctx, w, h, axis, topY) {
   axis = axis || TW_AXIS;
   ctx.strokeStyle = TH.grid; ctx.fillStyle = TH.mut; ctx.font = canvasFont(11); ctx.lineWidth = 1;
   axisTicks(axis).forEach(m => {
     const x = xForMin(m, w, axis.span);
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h - 16); ctx.stroke();
+    // v218 垂直格線由上緣水平線起畫，不突出圖頂
+    ctx.beginPath(); ctx.moveTo(x, topY == null ? 6 : topY); ctx.lineTo(x, h - 16); ctx.stroke();
     const label = axisTickLabel(axis, m);
     ctx.fillText(label, Math.min(x - 6, w - 4 - ctx.measureText(label).width), h - 4);
   });
@@ -2293,7 +2317,7 @@ function cursorCross(ctx, w, h, yPx, span) {
   if (S.cursorMin == null) return;
   const x = xForMin(S.cursorMin, w, span);
   ctx.strokeStyle = "rgba(232,179,60," + (0.9 * S.cursorAlpha) + ")"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
-  ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h - 16); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, 6); ctx.lineTo(x, h - 16); ctx.stroke(); // v218 游標線不突出上緣
   if (yPx != null && yPx >= 0 && yPx <= h - 16) {
     ctx.beginPath(); ctx.moveTo(AXIS_W, yPx); ctx.lineTo(w - 4, yPx); ctx.stroke();
     ctx.setLineDash([]);
@@ -2447,6 +2471,10 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
     ctx.fillText(fmtVolAxis(vmax), 2, h - 16 - volH + 10);
     ctx.fillText(fmtVolAxis(Math.round(vmax / 2)), 2, h - 16 - volH / 2 + 10);
   }
+  // v218 系列（填色/量柱/均價/範圍線/價格線）裁切在繪圖區內，
+  // 極值點與線段不突出上緣水平線；軸標籤在裁切外照常顯示
+  ctx.save(); ctx.beginPath(); ctx.rect(AXIS_W, 6, w - 4 - AXIS_W, ph); ctx.clip();
+  try { // v218 Gemini P2：例外也 restore，不卡 clip
   // 價格線到昨收漸層填色（上紅下綠，比照籌碼K）
   if (ref) {
     const yRef = y(ref);
@@ -2550,6 +2578,7 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
     ctx.fillText(txt, pos.tx, pos.ty);
     ctx.textAlign = "left";
   });
+  } finally { ctx.restore(); } // v218 結束繪圖區裁切
   if (!noCursor) {
     const cp = pointAtCursor(bundle);
     cursorCross(ctx, w, h, cp ? y(cp.close) : null, span);
@@ -2573,7 +2602,7 @@ function drawFlowPanel(cvId, who) {
   if (hi === lo) { hi += 1; lo -= 1; }
   const ph = h - 16;
   const y = v => 4 + (ph - 8) * (1 - (v - lo) / (hi - lo));
-  gridTime(ctx, w, h);
+  gridTime(ctx, w, h, null, 4);
   ctx.strokeStyle = TH.grid; ctx.lineWidth = 1;
   [hi, lo].forEach(v => {
     ctx.beginPath(); ctx.moveTo(AXIS_W, y(v)); ctx.lineTo(w - 4, y(v)); ctx.stroke();
@@ -3536,9 +3565,16 @@ async function overlayFinnhub(rows, opts) {
     .concat(CRYPTO_SYMS.filter(sym => sym in rows).map(sym => [sym,
       "BINANCE:" + sym.replace("-USD", "") + "USDT", "USDT"]));
   if (jobs.length > 30) {
-    const start = finnhubRotateAt % jobs.length;
-    jobs = jobs.slice(start).concat(jobs.slice(0, start)).slice(0, 30);
-    finnhubRotateAt = start + 30;
+    // v218 opts.priority（如大盤美股焦點個股）優先即時，其餘名額輪替
+    const pri = [...new Set((opts && opts.priority) || [])];
+    const head = pri.map(sym => jobs.find(j => j[0] === sym)).filter(Boolean).slice(0, 30);
+    const rest = jobs.filter(j => !head.includes(j));
+    const slots = 30 - head.length;
+    if (rest.length > slots && slots > 0) {
+      const start = finnhubRotateAt % rest.length;
+      jobs = head.concat(rest.slice(start).concat(rest.slice(0, start)).slice(0, slots));
+      finnhubRotateAt = start + slots;
+    } else jobs = head.concat(rest).slice(0, 30);
   }
   let n = 0;
   await Promise.all(jobs.map(async ([rowSym, fhSym, cur]) => {
@@ -7900,6 +7936,20 @@ const MKT_US_CARDS = [["^IXIC", "那斯達克指數"], ["^GSPC", "S&P500 指數"
 const MKT_US_ROWS = [["NQ=F", "小那斯達克期貨"], ["ES=F", "小S&P500期貨"],
   ["YM=F", "小道瓊期貨"], ["^SOX", "費城半導體"]];
 const MKT_US_FOCUS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "AVGO", "TSM", "BRK-B", "LLY"];
+// v218 Finnhub 免費無指數/期貨即時：指數卡以 ETF（QQQ/SPY/DIA）、費半以 SMH
+// 盤中即時價作替代顯示（卡上另列、明標 ETF 代號，不冒充指數值）；
+// 期貨保留 Yahoo 近24h。個股本來就走 overlayFinnhub 即時覆蓋。
+const MKT_US_ETF = {"^IXIC": "QQQ", "^GSPC": "SPY", "^DJI": "DIA", "^SOX": "SMH"};
+async function fetchMktUsEtf() {
+  const key = finnhubKey();
+  if (!key || usSession() !== "盤中") return {};
+  const out = {};
+  await Promise.all(Object.entries(MKT_US_ETF).map(async ([idx, etf]) => {
+    try { const q = parseFinnhubQuote(await finnhubQuote(etf, key, null), "USD");
+      if (q) out[idx] = Object.assign({etf}, q); } catch(e) {}
+  }));
+  return out;
+}
 function mktUsCapChange(cap, pct) { // 市值日增減（億美元）：cap 為現市值，倒推昨市值
   if (cap == null || pct == null || !isFinite(cap) || !isFinite(pct) || pct <= -100) return null;
   return cap - cap / (1 + pct / 100);
@@ -7959,8 +8009,12 @@ async function loadMktUs(force) {
         catch(e) { /* 保留舊值/-- */ }
       }));
     }
-    await overlayFinnhub(quotes, force ? {force: true} : null).catch(() => 0);
+    const priSyms = [...new Set([...S.custom.filter(c => c.intl && isUsStock(c.code)).map(c => c.code),
+      ...MKT_US_FOCUS])];
+    await overlayFinnhub(quotes, Object.assign(force ? {force: true} : {}, {priority: priSyms})).catch(() => 0);
     U.quotes = quotes;
+    const etf = await fetchMktUsEtf().catch(() => ({}));
+    if (Object.keys(etf).length) U.etf = etf; else if (usSession() !== "盤中") U.etf = {};
     const intra = Object.assign({}, U.intra);
     await Promise.all(MKT_US_CARDS.map(async ([sym]) => {
       try { intra[sym] = await loadIntlIntraday(sym, force ? {force: true} : null); } catch(e) {}
@@ -7975,7 +8029,7 @@ async function loadMktUs(force) {
     if (marketVisible() && S.mkt.subTab === "us") { const y = window.scrollY; render(); window.scrollTo(0, y); }
     marketSchedule(); }
 }
-function mktUsCard(sym, name, q) {
+function mktUsCard(sym, name, q, etf) {
   const on = ensureMktUs().card === sym, chg = q ? q.chg : null;
   return "<button class=\"mkt-card" + (on ? " on" : "") + "\"" + flashAttr("mktus:" + sym, q && q.price) +
     " onclick=\"setMktUsCard('" + sym + "')\"><div class=\"mkt-card-name\">" + name + "</div>" +
@@ -7983,7 +8037,11 @@ function mktUsCard(sym, name, q) {
     "<div class=\"mkt-card-chg " + cls(chg || 0) + "\">" + (q && chg != null
       ? (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg), sym) +
         (q.pct != null ? "(" + (q.pct >= 0 ? "+" : "") + q.pct.toFixed(2) + "%)" : "")
-      : "--") + "</div></button>";
+      : "--") + "</div>" + (etf
+      ? "<div class=\"mkt-card-etf " + cls(etf.chg || 0) + "\">" + etf.etf + "即時 " +
+        fmtIntlPrice(etf.price, etf.etf) +
+        (etf.pct != null ? " " + (etf.pct >= 0 ? "+" : "") + etf.pct.toFixed(2) + "%" : "") + "</div>"
+      : "") + "</button>";
 }
 function renderMktUsBody() {
   const U = ensureMktUs();
@@ -7993,24 +8051,30 @@ function renderMktUsBody() {
   let h = "";
   if (U.err) h += "<div class=\"small mt\" style=\"color:var(--org)\">" + esc(U.err) + "</div>";
   h += "<div class=\"card\"><div class=\"ctitle\">" + curName +
-    " <span class=\"small\">美股" + usSession() + "・Yahoo延遲約15分</span></div>" +
+    " <span class=\"small\">美股" + usSession() + "</span></div>" +
     (bundle && bundle.points && bundle.points.length
       ? "<div onclick=\"openIntlStock('" + U.card + "')\"><canvas id=\"cvMktUs\"></canvas></div>"
       : "<div class=\"msg\" style=\"padding:30px 6px\">" +
         esc(U.loading ? "分時抓取中…" : "分時暫無資料（來源抓不到，不拿舊圖充數）") + "</div>") +
-    "<div class=\"mkt-cards\">" + MKT_US_CARDS.map(([sym, name]) =>
-      mktUsCard(sym, name, U.quotes[sym])).join("") + "</div>" +
+    "<div class=\"mkt-cards mkt-us-cards\">" + MKT_US_CARDS.map(([sym, name]) =>
+      mktUsCard(sym, name, U.quotes[sym], U.etf && U.etf[sym])).join("") + "</div>" +
     MKT_US_ROWS.map(([sym, name]) => {
       const q = U.quotes[sym];
-      return "<div class=\"crow\" onclick=\"openIntlStock('" + sym + "')\" style=\"cursor:pointer\"><span>" +
-        name + " <span class=\"small\">›</span></span><b>" + (q
-          ? "<span class=\"" + cls(q.chg || 0) + "\">" + fmtIntlPrice(q.price, sym) + "</span> " +
-            (q.chg != null ? "<span class=\"" + cls(q.chg) + "\">" + (q.chg >= 0 ? "▲" : "▼") +
-              fmtIntlPrice(Math.abs(q.chg), sym) +
-              (q.pct != null ? " (" + (q.pct >= 0 ? "+" : "") + q.pct.toFixed(2) + "%)" : "") + "</span>" : "")
-          : "<span class=\"zero\">來源暫無</span>") + "</b></div>";
+      const etf = U.etf && U.etf[sym];
+      return "<div class=\"mkt-us-row\" onclick=\"openIntlStock('" + sym + "')\"><span class=\"nm\">" +
+        name + " <span class=\"small\">›</span>" + (etf
+          ? "<br><span class=\"mkt-us-etf " + cls(etf.chg || 0) + "\">" + etf.etf + "即時 " +
+            fmtIntlPrice(etf.price, etf.etf) +
+            (etf.pct != null ? " " + (etf.pct >= 0 ? "+" : "") + etf.pct.toFixed(2) + "%" : "") + "</span>"
+          : "") + "</span>" + (q
+          ? "<span class=\"px " + cls(q.chg || 0) + "\">" + fmtIntlPrice(q.price, sym) + "</span>" +
+            "<span class=\"chg " + cls(q.chg || 0) + "\">" + (q.chg != null
+              ? (q.chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(q.chg), sym) +
+                (q.pct != null ? "(" + (q.pct >= 0 ? "+" : "") + q.pct.toFixed(2) + "%)" : "")
+              : "--") + "</span>"
+          : "<span class=\"px zero\">來源暫無</span><span class=\"chg zero\">--</span>") + "</div>";
     }).join("") +
-    "<div class=\"small\">指數/期貨/費半 Yahoo Finance 延遲約15分（期貨近24h、基準前一交易日結算）；點卡切大圖、點列看分時/K線。時間軸為美東。</div></div>";
+    "</div>";
   const customSyms = S.custom.filter(c => c.intl && isUsStock(c.code)).map(c => c.code);
   const list = mktUsFocusList(U.focus, U.quotes, U.caps, customSyms);
   const noCap = !list.some(r => r.cap != null);
@@ -8018,22 +8082,25 @@ function renderMktUsBody() {
     "<div class=\"chips\">" + [["focus", "關注焦點"], ["gain", "市值日增"], ["loss", "市值日減"]]
       .map(([f, label]) => "<button class=\"chip" + (U.focus === f ? " on" : "") +
         "\" onclick=\"setMktUsFocus('" + f + "')\">" + label + "</button>").join("") + "</div>" +
-    "<div class=\"crow small\"><span>股票名稱</span><b>股價・漲跌幅・總市值</b></div>" +
+    "<div class=\"mkt-us-focus-head\"><span>股票名稱</span><span>股價</span><span>漲跌幅</span><span>總市值</span></div>" +
     (list.length ? list.map(r => {
       const meta = intlMeta(r.sym), q = r.q;
-      return "<div class=\"crow\" onclick=\"openIntlStock('" + r.sym + "')\" style=\"cursor:pointer\">" +
-        "<span>" + esc(meta.name) + " <span class=\"small\">" + r.sym + "</span></span><b>" +
-        "<span class=\"" + cls(q.chg || 0) + "\">" + fmtIntlPrice(q.price, r.sym) + "</span> " +
-        (q.chg != null ? "<span class=\"" + cls(q.chg) + "\">" + (q.chg >= 0 ? "▲" : "▼") +
-          fmtIntlPrice(Math.abs(q.chg), r.sym) +
-          (q.pct != null ? " " + (q.pct >= 0 ? "+" : "") + q.pct.toFixed(2) + "%" : "") + "</span> " : "") +
-        "<span class=\"" + cls(q.chg || 0) + "\">" +
-        (r.cap != null ? fmt(Math.round(r.cap)) + "億" : "--") + "</span></b></div>";
+      return "<div class=\"mkt-us-focus-row\" onclick=\"openIntlStock('" + r.sym + "')\">" +
+        "<span class=\"nm\">" + esc(meta.name) + "<br><span class=\"sym\">" + r.sym + "</span></span>" +
+        "<span class=\"num " + cls(q.chg || 0) + "\">" + fmtIntlPrice(q.price, r.sym) + "</span>" +
+        "<span class=\"num chg2 " + cls(q.chg || 0) + "\">" + (q.chg != null
+          ? (q.chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(q.chg), r.sym) +
+            (q.pct != null ? "<br>" + (q.pct >= 0 ? "+" : "") + q.pct.toFixed(2) + "%" : "")
+          : "--") + "</span>" +
+        "<span class=\"num " + cls(q.chg || 0) + "\">" +
+        (r.cap != null ? fmt(Math.round(r.cap)) + "億" : "--") + "</span></div>";
     }).join("") : "<div class=\"small\">" + (U.loading ? "抓取中…" : "尚無資料") + "</div>") +
     "<div class=\"small\">關注焦點＝自選美股＋權值股；市值日增/減依總市值×漲跌幅倒推排序（清單59檔內）。" +
     (noCap ? "總市值需 Finnhub Key（設定頁填寫），目前以漲跌幅排序、總市值 --。" :
       "總市值 Finnhub（億美元、7天快取）。") +
-    "個股" + (finnhubKey() ? "盤中 Finnhub 即時、其餘 Yahoo 延遲" : "Yahoo 延遲約15分") + "。</div></div>";
+    "個股" + (finnhubKey() ? "盤中 Finnhub 即時、其餘 Yahoo 延遲" : "Yahoo 延遲約15分") + "。</div></div>" +
+    // v218 美股報價延遲說明移頁底，不佔上方版面
+    "<div class=\"small\">美股報價說明：指數/費半 Yahoo Finance 延遲約15分，盤中有 Finnhub Key 時卡上另列 ETF 即時（那指 QQQ、S&P500 SPY、道瓊 DIA、費半 SMH）；期貨 Yahoo 近24h（基準前一交易日結算）；焦點個股盤中 Finnhub 即時優先覆蓋。點卡切大圖、點列看分時/K線。時間軸為美東。</div>";
   setTimeout(() => {
     if (bundle && bundle.points && bundle.points.length && marketVisible() && S.mkt.subTab === "us")
       drawPriceChart(bundle, Object.assign({}, bundle.axis, {rightLabels: true, volH: 52}),
@@ -8054,10 +8121,12 @@ function renderMarket() {
       (updAt ? "更新 " + fmtClock(new Date(updAt)) : "") +
       (loading ? (updAt ? "・" : "") + "更新中…" : "") + "</span>" : "") +
     "<button class=\"btn xs\" onclick=\"" + (isUs ? "loadMktUs(true)" : "loadMarket(true)") + "\" " + (loading ? "disabled" : "") +
-    ">↻ 立即更新</button></div></div></header>";
-  h += "<div class=\"chips\">" + [["tw", "台灣指數"], ["us", "美股行情"]]
-    .map(([t, label]) => "<button class=\"chip" + (M.subTab === t ? " on" : "") +
-      "\" onclick=\"setMktSubTab('" + t + "')\">" + label + "</button>").join("") + "</div>";
+    ">↻ 立即更新</button></div></div>" +
+    // v218 雙分頁在標題下方、隨 sticky header 固定不捲動
+    "<div class=\"mkt-subtabs\">" + [["tw", "台灣指數"], ["us", "美股行情"]]
+      .map(([t, label]) => "<button class=\"" + (M.subTab === t ? "on" : "") +
+        "\" onclick=\"setMktSubTab('" + t + "')\">" + label + "</button>").join("") +
+    "</div></header>";
   if (isUs) return h + renderMktUsBody();
   if (M.err) h += "<div class=\"small mt\" style=\"color:var(--org)\">" + esc(M.err) + "</div>";
   const sess = mktTxfSession(); // v216 誰正在交易誰放卡三，大圖跟隨
@@ -8438,7 +8507,7 @@ function drawSparkIntradayBody(ctx, w, h, points, ref, failed) { // v0.2.65 只�
   if (hi === lo) { hi += 1; lo -= 1; }
   const _ax = intradayAxisRange(hi, lo, ref); hi = _ax.hi; lo = _ax.lo; // v217 縮圖同對稱軸
   const span = Math.max(1, points[points.length - 1].min); // 軸截斷到最後一分鐘，未跑到時間不顯示、線填滿寬度（非交易時段資料至13:30即全日）
-  const X = m => 2 + (w - 4) * Math.min(1, m / span), Y = v => 2 + (h - 4) * (1 - (v - lo) / (hi - lo));
+  const X = m => 2 + (w - 4) * Math.min(1, m / span), Y = v => 3 + (h - 6) * (1 - (v - lo) / (hi - lo)); // v218 縮圖線寬不突出上緣
   if (ref != null) { // 昨收虛線
     ctx.strokeStyle = "rgba(139,150,168,.7)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, Y(ref)); ctx.lineTo(w, Y(ref)); ctx.stroke(); ctx.setLineDash([]);
@@ -8509,6 +8578,11 @@ let sparkDrawGen = 0;
 // 現在：重繪同一個同步任務內先貼回上一幀 bitmap（不空白），新圖分幀畫進
 // 離屏（保留 v0.2.64 不卡頓），全部就緒才在同一幀一次貼上，不逐列出現。
 const sparkBmpCache = {}; // code -> {I,K,keyI,keyK,wI,wK}
+function dropSparkBmp(code) { // v218 Gemini P2：淘汰時釋放離屏 canvas 緩衝
+  const e = sparkBmpCache[code]; if (!e) return;
+  [e.I, e.K].forEach(c => { try { if (c) { c.width = 0; c.height = 0; } } catch(err) {} });
+  delete sparkBmpCache[code];
+}
 const sparkWidths = {wI: 0, wK: 0};
 function sparkOffscreen(w, h) {
   const dpr = window.devicePixelRatio || 1;
@@ -8585,10 +8659,10 @@ function drawSparksBatched(codes) {
     const keys = Object.keys(sparkBmpCache); // bitmap 快取上限，避免無限長大
     let remain = keys.length;
     for (let n = 0; n < keys.length && remain > 120; n++)
-      if (!codes.includes(keys[n])) { delete sparkBmpCache[keys[n]]; remain--; }
+      if (!codes.includes(keys[n])) { dropSparkBmp(keys[n]); remain--; }
     // v195 硬上限：清單本身 >240 時也淘汰最舊（重畫即可，不影響正確性）
     const keys2 = Object.keys(sparkBmpCache);
-    for (let n = 0; keys2.length - n > 240; n++) delete sparkBmpCache[keys2[n]];
+    for (let n = 0; keys2.length - n > 240; n++) dropSparkBmp(keys2[n]);
   };
   requestAnimationFrame(step);
 }
@@ -8970,7 +9044,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 217; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 218; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -9504,7 +9578,10 @@ async function applyAssetUpdate() {
     updateMsg("<span class=\"err\">更新來源未提供有效的 SHA-256，已拒絕熱更新</span>"); showRescueBtn(); return; }
   if (!pendingAsset.assetSignature) {
     updateMsg("<span class=\"err\">更新來源未提供簽章，已拒絕熱更新</span>"); showRescueBtn(); return; }
-  hotAttempt = {urls: updateMirrorUrls(pendingAsset.assetUrl), idx: 0, round: 1, watchdog: null,
+  // v218 Gemini P0：舊橋無驗章，只准官方 raw 主來源，第三方鏡像不得藉舊橋安裝
+  const hotUrls = updateMirrorUrls(pendingAsset.assetUrl).filter(u =>
+    Native.applyHotAssetSigned || /^https:\/\/raw\.githubusercontent\.com\//.test(u));
+  hotAttempt = {urls: hotUrls.length ? hotUrls : [pendingAsset.assetUrl], idx: 0, round: 1, watchdog: null,
                 version: pendingAsset.assetVersion, sha256: pendingAsset.assetSha256 || "",
                 signature: pendingAsset.assetSignature || "", busy: true};
   armAttemptWatchdog(hotAttempt, "介面更新");
