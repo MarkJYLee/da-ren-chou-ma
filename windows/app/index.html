@@ -485,6 +485,7 @@ function bigMemEvict(keepKey) { // 超限淘汰最舊（dirty 先落盤再淘汰
     if (bigMem.size <= BIG_MEM_MAX_ENTRIES && chars <= BIG_MEM_MAX_CHARS) break;
     if (k === keepKey) continue;
     if (e.dirty && idbReady) bigCachePersist(k, e.v);
+    else if (e.dirty && !e.legacy) legacyStoreSet(k, e.v); // v209 IDB 未就緒淘汰 dirty 先寫 legacy 保底（legacy 條目本就在舊 store，不重寫）
     else if (idbReady) idbOp(os => os.delete(k)); // v198 同步刪 IDB，不留孤兒/讀不到
     chars -= (e.v || "").length;
     bigMem.delete(k);
@@ -494,6 +495,7 @@ function bigCachePersist(k, v) {
   if (idbFailed) { legacyStoreSet(k, v); return; }
   if (!idbReady) return; // ready 後由 init 統一 flush dirty；關閉前由下方 flush 保底
   const e = bigMem.get(k);
+  if (e && v && e.v === v) e.dirty = false; // v209 已排入 IDB 寫入清 dirty；v 空（刪除）或 entry 已換新值不清
   idbOp(os => { if (v) os.put({k, v, ts: e ? e.ts : Date.now(), at: e ? e.at : Date.now()});
     else os.delete(k); });
 }
@@ -7745,7 +7747,7 @@ function customFitScore(q, instTotal, ratio) {
      總分四捨五入，>=2 偏多、<=-2 偏空、其餘觀望。缺資料項計0。 */
   if (!q || q.price == null) return null;
   let s = 0;
-  if (q.pct != null) s += Math.max(-6, Math.min(6, q.pct)) / 3;
+  if (Number.isFinite(q.pct)) s += Math.max(-6, Math.min(6, q.pct)) / 3; // v209 NaN 不污染分數
   const pts = q.intra || [];
   if (pts.length) {
     const last = pts[pts.length - 1];
@@ -7757,7 +7759,7 @@ function customFitScore(q, instTotal, ratio) {
       s += slope > 0.3 ? 1 : slope < -0.3 ? -1 : 0;
     }
   }
-  if (ratio != null && ratio >= 1.5 && q.pct != null) s += q.pct > 0 ? 1 : q.pct < 0 ? -1 : 0;
+  if (ratio != null && ratio >= 1.5 && Number.isFinite(q.pct)) s += q.pct > 0 ? 1 : q.pct < 0 ? -1 : 0;
   if (instTotal) s += instTotal > 0 ? 1 : -1;
   const score = Math.round(s);
   return {score, label: score >= 2 ? "偏多" : score <= -2 ? "偏空" : "觀望",
@@ -8349,8 +8351,8 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    apkUrl 可為 .apk 直連或 .apk.b64（base64 文字，原生下載後解碼，
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
-const APP_VERSION_CODE = 129, APP_VERSION_NAME = "0.3.22";
-const ASSET_VERSION = 208; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const APP_VERSION_CODE = 130, APP_VERSION_NAME = "0.3.23";
+const ASSET_VERSION = 209; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -9476,6 +9478,28 @@ function buildSettingsBackup() {
     exportedAt: new Date().toISOString(), assetVersion: ASSET_VERSION,
     note: "不含富果/Finnhub API Key；匯入不會覆蓋現有 Key", settings};
 }
+function validBackupSetting(k, v) { // v209 備份還原值驗證（合法值集合與各 getter/setter 一致）
+  const intIn = (lo, hi) => /^\d+$/.test(v) && +v >= lo && +v <= hi;
+  switch (k) {
+    case "big_threshold": return intIn(1, 1000);
+    case "big_threshold_wan": return intIn(1, 100000);
+    case "font_scale": return FONT_SCALES.includes(parseInt(v, 10)) && String(parseInt(v, 10)) === v;
+    case "big_threshold_mode": return v === "lots" || v === "amount";
+    case "ui_theme": return THEMES.some(t => t.id === v);
+    case "k_ind": return K_INDS.some(([id]) => id === v);
+    case "k_boll": case "mbar_open": case "auto_update":
+    case "key_prompt_dismissed": return v === "0" || v === "1";
+    case "mbar_tab": return ["taiex", "otc", "txf", "txfnight"].includes(v);
+    case "intl_subtab": return INTL_SUBTABS.some(([t]) => t === v) ||
+      ["指數匯率", "匯率商品", "全部"].includes(v); // 舊存檔遷移值（init 會映射）
+    case "bt_params": case "branch_filter": {
+      try { const o = JSON.parse(v);
+        return !!o && typeof o === "object" && !Array.isArray(o); }
+      catch(e) { return false; }
+    }
+    default: return true; // custom/yt_live_url 已在上方專門驗證
+  }
+}
 function applySettingsBackup(obj) {
   if (!obj || obj.app !== "da-ren-chou-ma" || obj.kind !== "settings-backup" ||
       !obj.settings || typeof obj.settings !== "object")
@@ -9490,6 +9514,9 @@ function applySettingsBackup(obj) {
       try { if (!Array.isArray(JSON.parse(v))) { ignored++; continue; } }
       catch(e) { ignored++; continue; }
     }
+    // v209 縱深防禦：數值/列舉/布林設定還原前驗證，竄改值忽略不寫入
+    // （getter 本已 sanitize，此處擋異常值進 store；正常備份值皆合法不受影響）
+    if (!validBackupSetting(k, v)) { ignored++; continue; }
     store.set(k, v); applied++;
   }
   S.custom = loadCustomList(); // 逐項驗證去重，損壞項自動剔除

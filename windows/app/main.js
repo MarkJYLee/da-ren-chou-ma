@@ -28,8 +28,8 @@ const https = require("https");
 const zlib = require("zlib");
 const crypto = require("crypto");
 
-const BUILTIN_ASSET_VERSION = 208;
-const SHELL_VERSION = 3;
+const BUILTIN_ASSET_VERSION = 209;
+const SHELL_VERSION = 4;
 const DESKTOP_VERSION_NAME = "Windows v" + SHELL_VERSION;
 /* appVersion 版號刻意高於手機 versionCode：桌面版不裝 APK，
  * 檢查更新只會提示介面熱更新，不會誤觸下載安裝套件。 */
@@ -558,7 +558,7 @@ function openTaifexVerify(start, end) {
     if (!verifyDone) closeVerify("cancelled", "已取消驗證");
   });
   verifyWin.loadURL("https://www.taifex.com.tw/cht/3/futContractsDateAh")
-    .catch(() => {});
+    .catch(() => closeVerify("error", "載入期交所驗證頁失敗")); // 殼 v4：釋放 timer/關窗（closeVerify 先設 verifyDone，closed 事件不重入；已取消時直接 return）
   const deadline = Date.now() + 150000;
   let fetching = false;
   verifyTimer = setInterval(async () => {
