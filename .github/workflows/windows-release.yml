@@ -1,0 +1,50 @@
+name: windows-release
+# 大人籌碼 Windows 殼 zip 發布：repo 內 windows/ 原始碼組包，
+# 上傳 GitHub Release asset（zip 約 110MB 超過 repo 單檔上限，
+# Release asset 上限 2GB）。介面熱更新不走這裡。
+on:
+  push:
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows-release.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: windows-release
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build shell zip and publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHELL_VER=$(python3 -c "import json;print(json.load(open('windows/shell.json'))['shellVersion'])")
+          ELEC_VER=$(python3 -c "import json;print(json.load(open('windows/shell.json'))['electronVersion'])")
+          ELEC_SHA=$(python3 -c "import json;print(json.load(open('windows/shell.json'))['electronSha256'])")
+          echo "shell v$SHELL_VER electron $ELEC_VER"
+          curl -fsSL -o electron.zip "https://github.com/electron/electron/releases/download/v${ELEC_VER}/electron-v${ELEC_VER}-win32-x64.zip"
+          echo "${ELEC_SHA}  electron.zip" | sha256sum -c -
+          OUT="dist/大人籌碼-Windows"
+          mkdir -p "$OUT/resources/app"
+          unzip -q electron.zip -d "$OUT"
+          rm -rf "$OUT/resources/default_app.asar"
+          cp windows/app/main.js windows/app/preload.js windows/app/package.json windows/app/index.html "$OUT/resources/app/"
+          base64 -d windows/app/icon.png.b64 > "$OUT/resources/app/icon.png"
+          cp "windows/使用說明.txt" "$OUT/"
+          mv "$OUT/electron.exe" "$OUT/大人籌碼.exe"
+          ZIP="da-ren-chou-ma-windows-x64-v${SHELL_VER}.zip"
+          (cd dist && zip -qr "../$ZIP" "大人籌碼-Windows")
+          SHA=$(sha256sum "$ZIP" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "$ZIP")
+          echo "zip $ZIP size $SIZE sha256 $SHA"
+          TAG="windows-v${SHELL_VER}"
+          NOTES="大人籌碼 Windows x64 殼 v${SHELL_VER}（Electron ${ELEC_VER}，介面與手機版同源熱更新）。解壓後雙擊「大人籌碼.exe」；未付費簽章，SmartScreen 點「其他資訊→仍要執行」。設定與 Key 在 %APPDATA%\\da-ren-chou-ma，覆蓋不遺失。檔案 ${ZIP}，${SIZE} bytes，SHA-256 ${SHA}。"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$ZIP" --title "大人籌碼 Windows v${SHELL_VER}" --notes "$NOTES"
+          fi
