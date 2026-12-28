@@ -1,25 +1,25 @@
 {
  "version": 1,
- "generatedAt": "2026-12-29T00:24:20+08:00",
+ "generatedAt": "2026-12-29T05:09:04+08:00",
  "note": "公開非敏感行情歷史小包（法人/指數K/月營收/分時備份），不含個人設定、自選或Key",
  "packs": {
   "inst": {
    "file": "inst_latest.json",
    "dataDate": "20261228",
    "rows": 2160,
-   "bytes": 262201,
-   "sha256": "a20512ad39b21d6979674548afe4d6795fb94ddd63264d09c4c7054a82bd71d6",
-   "fnv1a": "7d237c52",
-   "updatedAt": "2026-12-28T22:30:09+08:00"
+   "bytes": 261545,
+   "sha256": "754ceee919a9f23920076124fbcd9fc2db75bb670b759f6128292ee129b0d02e",
+   "fnv1a": "9b5ca1a5",
+   "updatedAt": "2026-12-29T05:09:04+08:00"
   },
   "index_k": {
    "file": "index_k.json",
    "dataDate": "20261228",
    "rows": 560,
-   "bytes": 45774,
-   "sha256": "cec0f58aded2c1c30d0b38d8e45bf4060f0cc35aa72c5ac252a63902e0cbae95",
-   "fnv1a": "d6f8ab36",
-   "updatedAt": "2026-12-28T22:30:09+08:00"
+   "bytes": 45771,
+   "sha256": "3efdda474d8e537a76fc4bc92d72d556714f7f207dd7893cd40ef03eef63a4ae",
+   "fnv1a": "1aab6f1f",
+   "updatedAt": "2026-12-29T05:09:04+08:00"
   },
   "revenue": {
    "file": "revenue_latest.json",
@@ -34,10 +34,10 @@
    "file": "intraday_taiex.json",
    "dataDate": "20261228",
    "rows": 1622,
-   "bytes": 70660,
-   "sha256": "acc3996c44c3b82ea28447ef8a86952ae438a4350efbfa99eb4b40583d84aa25",
-   "fnv1a": "751d88c1",
-   "updatedAt": "2026-12-29T00:24:20+08:00"
+   "bytes": 70659,
+   "sha256": "6a03191df666cd3d5207b857657eb1684fb99d9df11c0c179567f6851ed2e7ad",
+   "fnv1a": "500d706f",
+   "updatedAt": "2026-12-29T05:09:04+08:00"
   },
   "intraday_otc": {
    "file": "intraday_otc.json",
@@ -50,12 +50,12 @@
   },
   "intraday_txf_night": {
    "file": "intraday_txf_night.json",
-   "dataDate": "20261224",
-   "rows": 815,
-   "bytes": 33880,
-   "sha256": "a2f6f4e70f2847dee75c3fad992c4f1791badba28be51c78a0ebe182117826f7",
-   "fnv1a": "984d7f45",
-   "updatedAt": "2026-12-28T09:00:17+08:00"
+   "dataDate": "20261228",
+   "rows": 1648,
+   "bytes": 68599,
+   "sha256": "eb5a941994cb8d8cda3b376a51c54bdd6d66abc31175490ee1ee889f60bf959a",
+   "fnv1a": "ac7cd2ae",
+   "updatedAt": "2026-12-29T05:09:04+08:00"
   }
  }
 }
