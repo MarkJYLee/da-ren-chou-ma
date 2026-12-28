@@ -2419,6 +2419,17 @@ function intradayAxisRange(hi, lo, ref) {
   const pad = (hi - lo) * 0.08 || 1, mid = (hi + lo) / 2, r = (hi - lo) / 2 + pad;
   return {hi: mid + r, lo: mid - r};
 }
+/* v220 量軸標籤 y（baseline）：價格區高 ph=h-20-volH，左軸底標在
+   6+ph+4；量標一律在其下 ≥13px、兩量標間隔 ≥13px、第二標不低於
+   h-18（時間標籤 baseline h-4 在其下）。volH 40（個股/國際）與
+   52（大盤/上浮bar）皆成立。 */
+function volAxisLabelYs(h, volH) {
+  const priceLoY = 6 + (h - 20 - volH) + 4, volTop = h - 16 - volH;
+  let y1 = Math.max(volTop + 10, priceLoY + 13);
+  let y2 = Math.max(volTop + volH / 2 + 10, y1 + 13);
+  if (y2 > h - 18) { y2 = h - 18; y1 = Math.min(y1, y2 - 13); }
+  return [y1, y2];
+}
 /* 分時價格圖：台股預設（270分軸＋漲跌停標示）；國際傳 bundle/axis 覆寫，
    漲跌停僅台股（showLimits），價格格式 fmtP 依幣別小數位。 */
 function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCursor) {
@@ -2464,10 +2475,14 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
     ctx.textAlign = "left";
   }
   // 量軸藍字（最大量/一半，比照籌碼K左下）
+  // v220 量標下移錯開：舊位置與左軸底標（y(lo)+4）只差 4px 重疊
+  // （美股截圖 24,879 與 5014萬）；量標與軸底、彼此至少間隔 13px，
+  // 且不侵入底部時間標籤。drawPriceChart 共用：個股/國際/大盤/上浮bar 全套用。
   if (vmax > 0) {
     ctx.font = canvasFont(10); ctx.fillStyle = "#4da3ff";
-    ctx.fillText(fmtVolAxis(vmax), 2, h - 16 - volH + 10);
-    ctx.fillText(fmtVolAxis(Math.round(vmax / 2)), 2, h - 16 - volH / 2 + 10);
+    const vy = volAxisLabelYs(h, volH);
+    ctx.fillText(fmtVolAxis(vmax), 2, vy[0]);
+    ctx.fillText(fmtVolAxis(Math.round(vmax / 2)), 2, vy[1]);
   }
   // v218 系列（填色/量柱/均價/範圍線/價格線）裁切在繪圖區內，
   // 極值點與線段不突出上緣水平線；軸標籤在裁切外照常顯示
@@ -9019,7 +9034,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 219; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 220; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
