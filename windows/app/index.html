@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:; connect-src https:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:; connect-src https: wss://api.fugle.tw; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>大人籌碼</title>
 <style>
 :root{--fs:1;--bg:#0e1116;--card:#161b24;--card2:#1c2330;--line:#262f3f;--tx:#e6ebf2;--mut:#8b96a8;--red:#f0453a;--grn:#2ea84f;--org:#f2994a;--yel:#e8b33c;--blu:#4a9eda;--onaccent:#111;--accentsoft:rgba(232,179,60,.17);--navbg:#11161f;--navtx:#a7b2c2;--mbarbg:#2e2e2e;--mbarline:#5a5a5a;--mbartx:#f2f2f2;--mbarmut:#b0b0b0;--heatbg:#0b0e13;--tipbg:rgba(10,13,18,.92);--tipline:#4a5568;--track:rgba(255,255,255,.06)}
@@ -153,12 +153,44 @@ canvas{width:100%;display:block;touch-action:pan-y} /* 垂直滑動放行捲頁�
 .disc-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:calc(14.5px*var(--fs));margin-top:6px}
 .book-row{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;padding:5px 2px;border-bottom:1px dashed var(--line);font-variant-numeric:tabular-nums;font-size:calc(14px*var(--fs))}
 .book-row .bp{text-align:right;font-weight:700}.book-row .bv{text-align:right}
-.pv-row{display:grid;grid-template-columns:92px minmax(0,1fr) 86px;gap:8px;align-items:center;padding:4px 2px;font-variant-numeric:tabular-nums;font-size:calc(13px*var(--fs))}
-.pv-track{background:var(--track);border-radius:3px;height:14px;overflow:hidden}
-.pv-bar{height:100%;background:var(--blu)}
-.pv-row.cur .pv-bar{background:var(--yel)}
-.min-row{display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;padding:4px 2px;border-bottom:1px dashed var(--line);font-variant-numeric:tabular-nums;font-size:calc(13px*var(--fs));text-align:right}
-.min-row span:first-child{text-align:left;color:var(--mut)}
+.book-io{display:flex;justify-content:center;gap:18px;background:var(--card2);border-radius:6px;padding:5px 8px;margin-top:6px;color:var(--mut);font-variant-numeric:tabular-nums;font-size:calc(13px*var(--fs))}
+.book2{display:grid;grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr);column-gap:10px;align-items:center;font-variant-numeric:tabular-nums;font-size:calc(15px*var(--fs))}
+.book2 .bh{color:var(--mut);font-size:calc(13px*var(--fs));padding:6px 0 4px}
+.book2 .bh.l{text-align:left}.book2 .bh.r{text-align:right}
+.book2 .bcell{padding:5px 0;border-bottom:1px dashed var(--line)}
+.book2 .bvol{position:relative;display:flex;align-items:center;min-height:1.5em}
+.book2 .bvol.bid{justify-content:flex-start;padding-right:6px}
+.book2 .bvol.ask{justify-content:flex-end;padding-left:6px}
+.book2 .bbar{position:absolute;top:50%;transform:translateY(-50%);height:1.05em;border-radius:2px;opacity:.85}
+.book2 .bvol.bid .bbar{right:0;background:#f0453a}
+.book2 .bvol.ask .bbar{left:0;background:#2ea84f}
+.book2 .bnum{position:relative;z-index:1}
+.book2 .bprice{font-weight:700;text-align:right;white-space:nowrap}
+.book2 .bprice.ask{text-align:left}
+.book-ratio{display:flex;height:8px;border-radius:4px;overflow:hidden;margin-top:8px;background:var(--track)}
+.book-ratio .rb{background:#f0453a;height:100%}.book-ratio .ra{background:#2ea84f;height:100%}
+.book-tot{display:flex;justify-content:space-between;padding:5px 0 2px;font-variant-numeric:tabular-nums;font-size:calc(14px*var(--fs))}
+.book-stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 14px;margin-top:6px;font-variant-numeric:tabular-nums;font-size:calc(13.5px*var(--fs))}
+.book-stat div{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed var(--line)}
+.book-stat span{color:var(--mut);white-space:nowrap}.book-stat b{font-weight:600;text-align:right;white-space:nowrap}
+@media(min-width:900px){.book-stat{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.pv2-head,.pv2-row{display:grid;grid-template-columns:30px 66px 62px minmax(0,1fr) 58px;gap:6px;align-items:center;padding:3.5px 2px;font-variant-numeric:tabular-nums;font-size:calc(14px*var(--fs))}
+.pv2-head{color:var(--mut);font-size:calc(13px*var(--fs));border-bottom:1px solid var(--line)}
+.pv2-head span:nth-child(3),.pv2-row .pv2-vol{text-align:right}
+.pv2-head span:last-child,.pv2-row .pv2-pct{text-align:right}
+.pv2-row{border-bottom:1px dashed var(--line)}
+.pv2-row .pv2-price{font-weight:600}
+.pv2-row .pv2-mark{font-weight:700;text-align:center}
+.pv2-row.mk-cur{background:rgba(128,128,128,.22)}
+.pv2-row.mk-press{background:rgba(46,168,79,.16)}
+.pv2-row.mk-supp{background:rgba(240,69,58,.16)}
+.pv2-track{height:13px;display:flex;overflow:hidden;border-radius:2px}
+.pv2-in{background:#2ea84f;height:100%}.pv2-out{background:#f0453a;height:100%}
+.pv2-neu{background:#8a8f98;height:100%}
+.pv2-wrap,.tick-wrap{max-height:68vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.tick-head,.tick-row{display:grid;grid-template-columns:76px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 52px;gap:6px;align-items:center;padding:3.5px 2px;border-bottom:1px dashed var(--line);font-variant-numeric:tabular-nums;font-size:calc(14px*var(--fs));text-align:right}
+.tick-head{color:var(--mut);font-size:calc(13px*var(--fs));border-bottom:1px solid var(--line)}
+.tick-head span:first-child,.tick-row span:first-child{text-align:left;color:var(--mut)}
 .big-price{font-size:calc(34px*var(--fs));font-weight:800}
 .readout{font-size:calc(12.5px*var(--fs));color:var(--mut);min-height:18px;font-variant-numeric:tabular-nums;padding:3px 2px}
 .readout b{color:var(--tx)}
@@ -438,7 +470,7 @@ function httpGet(url, headers) {
    設定/自選/Key 等小資料不進 IDB（Key 仍 Keystore）。條目帶存取時間，
    30天未查自動清除（bt_result_last/chips_cache 例外保留）。
    啟動時把舊 store 大快取遷入 IDB 後清除舊值釋放空間。 */
-const BIG_CACHE_PREFIXES = ["swr_", "ext_cache_", "fugle_cache_", "agg5_", "cloud_hist_",
+const BIG_CACHE_PREFIXES = ["swr_", "ext_cache_", "fugle_cache_", "agg6_", "agg5_", "cloud_hist_",
   "taifex_cache_", "bt_", "fund_", "branch_snap_", "branch_hist_", "mbar_cache_",
   "mbar_idx_cache2_"];
 const BIG_CACHE_KEYS = new Set(["inst_cache2", "chips_cache", "futures",
@@ -473,7 +505,35 @@ function idbOp(fn) { // 串行化寫入，避免交易交錯
   })).catch(() => false);
   return idbChain;
 }
-const BIG_MEM_MAX_ENTRIES = 800, BIG_MEM_MAX_CHARS = 64000000; // v195 記憶體上限
+const LOW_END_DEVICE = (() => { try { return (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
+  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4); } catch(e) { return false; } })();
+const BIG_MEM_MAX_ENTRIES = LOW_END_DEVICE ? 300 : 500;
+const BIG_MEM_MAX_CHARS = LOW_END_DEVICE ? 12000000 : 20000000; // v212 上限設計：鏡像16-24MB級、低階自動降級
+const idbLazyPending = new Set(), idbLazyMiss = new Map(), bigGen = new Map();
+let idbLazyRenderTimer = null;
+function idbLazyLoad(k) { // v212 啟動懶載入：鏡像未常駐的鍵用到才從IDB讀回
+  if (!idbReady || !idbDb || idbLazyPending.has(k) || bigMem.has(k)) return;
+  const miss = idbLazyMiss.get(k);
+  if (miss && Date.now() - miss < 300000) return;
+  idbLazyPending.add(k);
+  const gen = bigGen.get(k) || 0;
+  try {
+    const req = idbDb.transaction("kv", "readonly").objectStore("kv").get(k);
+    req.onsuccess = () => { idbLazyPending.delete(k);
+      const r = req.result;
+      if (r && typeof r.v === "string" && !bigTombstones.has(k) &&
+          !bigMem.has(k) && (bigGen.get(k) || 0) === gen) {
+        bigMem.set(k, {v: r.v, ts: r.ts || Date.now(), at: Date.now(), dirty: false});
+        bigMemEvict(k);
+        if (!idbLazyRenderTimer) idbLazyRenderTimer = setTimeout(() => {
+          idbLazyRenderTimer = null;
+          try { if (window.__appReady && typeof render === "function") render(); } catch(e) {}
+        }, 120);
+      } else idbLazyMiss.set(k, Date.now());
+    };
+    req.onerror = () => { idbLazyPending.delete(k); idbLazyMiss.set(k, Date.now()); };
+  } catch(e) { idbLazyPending.delete(k); }
+}
 function bigMemEvict(keepKey) { // 超限淘汰最舊（dirty 先落盤再淘汰，不影響正確性）
   if (bigMem.size <= BIG_MEM_MAX_ENTRIES) {
     let chars = 0; for (const e of bigMem.values()) chars += (e.v || "").length;
@@ -486,7 +546,7 @@ function bigMemEvict(keepKey) { // 超限淘汰最舊（dirty 先落盤再淘汰
     if (k === keepKey) continue;
     if (e.dirty && idbReady) bigCachePersist(k, e.v);
     else if (e.dirty && !e.legacy) legacyStoreSet(k, e.v); // v209 IDB 未就緒淘汰 dirty 先寫 legacy 保底（legacy 條目本就在舊 store，不重寫）
-    else if (idbReady) idbOp(os => os.delete(k)); // v198 同步刪 IDB，不留孤兒/讀不到
+    // v212 淘汰只移記憶體、IDB保留，之後用到懶載入讀回（不刪完整快取）
     chars -= (e.v || "").length;
     bigMem.delete(k);
   }
@@ -518,7 +578,7 @@ const store = {
         if (Date.now() - e.at > 864e5) { e.at = Date.now(); bigCachePersist(k, e.v); }
         return e.v;
       }
-      if (idbReady) return ""; // 已遷移，IDB 無此鍵即無快取（不回頭讀舊值冒充）
+      if (idbReady) { idbLazyLoad(k); return ""; } // v212 懶載入：先回空、讀回後重繪
       const lv = legacyStoreGet(k); // IDB 載入前先用舊快取顯示，不空白
       if (lv) bigMem.set(k, {v: lv, ts: 0, at: Date.now(), dirty: false, legacy: true}); // ts=0：IDB 有較新者時讓 IDB 勝出
       return lv;
@@ -528,8 +588,10 @@ const store = {
   set(k, v) {
     v = v == null ? "" : String(v);
     if (isBigCacheKey(k)) {
-      if (v) { bigTombstones.delete(k); bigMem.set(k, {v, ts: Date.now(), at: Date.now(), dirty: true}); }
-      else { bigMem.delete(k); if (!idbReady && !idbFailed) bigTombstones.add(k); }
+      if (v) { bigTombstones.delete(k); bigGen.set(k, (bigGen.get(k) || 0) + 1);
+        bigMem.set(k, {v, ts: Date.now(), at: Date.now(), dirty: true}); }
+      else { bigMem.delete(k); bigTombstones.add(k);
+        bigGen.set(k, (bigGen.get(k) || 0) + 1); idbLazyMiss.delete(k); }
       bigCachePersist(k, v);
       if (v) bigMemEvict(k);
       return;
@@ -656,18 +718,43 @@ async function initBigCache() {
       req.onerror = () => rej(req.error || new Error("IndexedDB open failed"));
       req.onblocked = () => rej(new Error("IndexedDB blocked"));
     });
-    const rows = await new Promise((res, rej) => {
-      const req = idbDb.transaction("kv", "readonly").objectStore("kv").getAll();
-      req.onsuccess = () => res(req.result || []);
+    // v212 兩段式懶載入：先游標掃 metadata（不保留值），只把最近使用且
+    // 在鏡像上限內的條目讀進記憶體，其餘留 IDB 用到才讀（低階啟動不卡）。
+    const metas = await new Promise((res, rej) => {
+      const out = [];
+      const req = idbDb.transaction("kv", "readonly").objectStore("kv").openCursor();
+      req.onsuccess = () => { const cur = req.result;
+        if (cur) { const r = cur.value;
+          if (r && r.k && typeof r.v === "string")
+            out.push({k: r.k, ts: r.ts || 0, at: r.at || r.ts || 0, size: r.v.length});
+          cur.continue();
+        } else res(out); };
       req.onerror = () => rej(req.error);
     });
     const now = Date.now(), expired = [];
-    for (const r of rows) {
-      if (!r || !r.k || typeof r.v !== "string") continue;
-      if (bigTombstones.has(r.k)) { expired.push(r.k); continue; }
-      if (!BIG_CACHE_KEEP.has(r.k) && now - (r.at || r.ts || 0) > BIG_CACHE_MAX_AGE) {
-        expired.push(r.k); continue; // 30天未查清除
-      }
+    const cand = [];
+    for (const m of metas) {
+      if (bigTombstones.has(m.k)) { expired.push(m.k); continue; }
+      if (!BIG_CACHE_KEEP.has(m.k) && now - (m.at || m.ts || 0) > BIG_CACHE_MAX_AGE) {
+        expired.push(m.k); continue; }
+      cand.push(m);
+    }
+    cand.sort((a, b) => ((b.k.endsWith("_index") || BIG_CACHE_KEYS.has(b.k)) ? 1 : 0) -
+      ((a.k.endsWith("_index") || BIG_CACHE_KEYS.has(a.k)) ? 1 : 0) || (b.at || 0) - (a.at || 0)); // 索引鍵必載防截斷
+    let loadChars = 0; const loadKeys = [];
+    for (const m of cand) {
+      if (loadKeys.length >= BIG_MEM_MAX_ENTRIES) break;
+      if (loadChars + m.size > BIG_MEM_MAX_CHARS && loadKeys.length) continue;
+      loadKeys.push(m.k); loadChars += m.size;
+    }
+    for (const k of loadKeys) {
+      const r = await new Promise(res => {
+        try { const req = idbDb.transaction("kv", "readonly").objectStore("kv").get(k);
+          req.onsuccess = () => res(req.result || null);
+          req.onerror = () => res(null);
+        } catch(e) { res(null); }
+      });
+      if (!r || typeof r.v !== "string") continue;
       const cur = bigMem.get(r.k);
       if (!cur || (!cur.dirty && (r.ts || 0) >= (cur.ts || 0)))
         bigMem.set(r.k, {v: r.v, ts: r.ts || now, at: r.at || r.ts || now, dirty: false});
@@ -702,12 +789,13 @@ async function initBigCache() {
 }
 function expandBigCacheCaps() { // IDB 就緒才擴容；fallback 維持舊上限不撐爆舊儲存
   try {
-    SWR_MAX_ENTRIES = 600; SWR_MAX_CHARS = 40000000; SWR_MAX_SINGLE = 4000000;
-    TAIFEX_CACHE_MAX_ENTRIES = 300; TAIFEX_CACHE_MAX_CHARS = 20000000;
-    FUGLE_CACHE_MAX_ENTRIES = 300; FUGLE_CACHE_MAX_CHARS = 12000000;
-    FUGLE_AGG_MAX_ENTRIES = 40; FUGLE_AGG_MAX_CHARS = 12000000;
-    EXT_CACHE_MAX_ENTRIES = 600; EXT_CACHE_MAX_CHARS = 24000000;
-    BT_CACHE_MAX = 40000000; BT_CACHE_MAX_SINGLE = 6000000;
+    const f = LOW_END_DEVICE ? 0.5 : 1; // v212 上限收緊+低階降級
+    SWR_MAX_ENTRIES = Math.round(300 * f); SWR_MAX_CHARS = Math.round(20000000 * f); SWR_MAX_SINGLE = 4000000;
+    TAIFEX_CACHE_MAX_ENTRIES = Math.round(200 * f); TAIFEX_CACHE_MAX_CHARS = Math.round(12000000 * f);
+    FUGLE_CACHE_MAX_ENTRIES = Math.round(200 * f); FUGLE_CACHE_MAX_CHARS = Math.round(8000000 * f);
+    FUGLE_AGG_MAX_ENTRIES = Math.round(24 * f); FUGLE_AGG_MAX_CHARS = Math.round(8000000 * f);
+    EXT_CACHE_MAX_ENTRIES = Math.round(300 * f); EXT_CACHE_MAX_CHARS = Math.round(16000000 * f);
+    BT_CACHE_MAX = Math.round(20000000 * f); BT_CACHE_MAX_SINGLE = 6000000;
   } catch(e) {}
 }
 initBigCache();
@@ -1333,7 +1421,7 @@ function emptyAgg() {
   return {lastSerial: 0, prevPrice: null, cumVol: 0, cumAmt: 0,
     big: 0, retail: 0, bigAmt: 0, retailAmt: 0, bigVol: 0, retailVol: 0,
     auctionOpenVol: null, auctionOpenPrice: null, auctionCloseVol: null, auctionClosePrice: null,
-    minutes: {}, firstSeen: false, date: ""};
+    minutes: {}, pv: {}, firstSeen: false, date: ""};
 }
 function minuteKey(ms) {
   const d = new Date(ms);
@@ -1360,6 +1448,19 @@ function applyTrades(agg, trades, cfg) {
     min.cumVol = agg.cumVol; min.vwap = agg.cumAmt / agg.cumVol;
     const isOpenAuction = !agg.firstSeen && (t.bid == null && t.ask == null) && t.volume === t.size;
     const isCloseAuction = secs >= 13 * 3600 + 30 * 60;
+    // 分價量內外盤（v213）：成交>=賣價外盤、<=買價內盤；競價/中間價以與前價比較歸類
+    let pvDir = 0;
+    if (t.ask != null && t.price >= t.ask) pvDir = 1;
+    else if (t.bid != null && t.price <= t.bid) pvDir = -1;
+    else if (agg.prevPrice != null)
+      pvDir = t.price > agg.prevPrice ? 1 : t.price < agg.prevPrice ? -1 : 0;
+    if (!agg.pv) agg.pv = {}; // 舊快取 agg 無 pv 欄位相容
+    const pvKey = String(t.price);
+    const pvRow = agg.pv[pvKey] || (agg.pv[pvKey] = {v: 0, i: 0, o: 0, n: 0});
+    pvRow.v += t.size;
+    if (pvDir > 0) pvRow.o += t.size;
+    else if (pvDir < 0) pvRow.i += t.size;
+    else pvRow.n += t.size;
     agg.firstSeen = true;
     if (isOpenAuction) { agg.auctionOpenVol = t.size; agg.auctionOpenPrice = t.price; }
     else if (isCloseAuction) { agg.auctionCloseVol = (agg.auctionCloseVol || 0) + t.size; agg.auctionClosePrice = t.price; }
@@ -1445,7 +1546,7 @@ function aggToPoints(agg, uptoMin) {
    5xx 失敗時退回當天快取並以 _cacheStale/_cacheTs 標示時間（401/403
    不退，避免掩蓋 Key 問題）。日期驗證：只用「今天（台北）抓到」的快取，
    跨日一律丟棄（v0.2.50 混日教訓）；資料本身日期另存 dataDate 供驗證。
-   逐筆 trades 不快取頁面（offset 會位移），增量靠 agg5_ 累計快取；
+   逐筆 trades 不快取頁面（offset 會位移），增量靠 agg6_ 累計快取；
    agg 快取以索引控管容量（舊日清理、上限淘汰）。 */
 const FUGLE_CACHE_TTL = {quote: 20000, candles: 45000, hist: 1800000}; // hist=歷史K線補抓，30分鐘不重抓
 let FUGLE_CACHE_MAX_ENTRIES = 80, FUGLE_CACHE_MAX_CHARS = 2000000;
@@ -1550,7 +1651,7 @@ async function fugleCached(path, fetcher, opts) {
   fugleInflight[path] = job;
   return job;
 }
-function fugleAggStore(cacheKey, date, agg, fullDay, quote, cfg) { // agg5_ 逐筆累計快取＋容量控管（含quote快照，quote快取被淘汰仍可先顯示）
+function fugleAggStore(cacheKey, date, agg, fullDay, quote, cfg) { // agg6_ 逐筆累計快取＋容量控管（含quote快照，quote快取被淘汰仍可先顯示）
   try {
     const json = JSON.stringify({date, complete: true, fullDay: !!fullDay, agg, ts: Date.now(),
       quote: quote ? {date:quote.date,referencePrice:quote.referencePrice,closePrice:quote.closePrice,
@@ -1752,6 +1853,7 @@ function fugleBundle(quote, agg, cfg, nowOpt, aggTs) {
     auctionOpenVol: agg.auctionOpenVol, auctionOpenPrice: agg.auctionOpenPrice,
     auctionCloseVol: agg.auctionCloseVol, auctionClosePrice: agg.auctionClosePrice,
     cachedAt: quote._cacheStale ? quote._cacheTs : null,
+    _agg: agg, _quote: quote, _cfg: cfg, // v212 WS tick增量累計用（不入快取）
     incomplete: !fugleAggStatus(agg, quote, now, aggTs).complete,
     aggVol: agg.cumVol || 0, aggLastMin: aggLastMin(agg),
     updatedAt: new Date()
@@ -1783,11 +1885,11 @@ async function loadFugleIntraday(code, onProgress, opts) {
     rawTradesCache.delete(code); rawTradesCache.set(code, raw); // LRU 刷新至尾端
     const agg = emptyAgg(); agg.date = date;
     applyTrades(agg, raw.trades, cfg);
-    fugleAggStore("agg5_" + code + "_" + cfgKey(cfg), date, agg, true, quote, cfg);
+    fugleAggStore("agg6_" + code + "_" + cfgKey(cfg), date, agg, true, quote, cfg);
     return fugleBundle(quote, agg, cfg);
   }
-  // agg cache keyed by threshold; v0.2.6 起 agg5_（分鐘加 bigSell，舊 agg4 無賣出量不讀、重抓一次）
-  const cacheKey = "agg5_" + code + "_" + cfgKey(cfg);
+  // agg cache keyed by threshold; v0.2.6 起 agg6_（分鐘加 bigSell，舊 agg4 無賣出量不讀、重抓一次）
+  const cacheKey = "agg6_" + code + "_" + cfgKey(cfg);
   let agg = emptyAgg(), aggTs = 0;
   try {
     const c = JSON.parse(store.get(cacheKey) || "null");
@@ -1880,12 +1982,12 @@ function fugleCachedIntraday(code) { // 個股頁先顯示當天快取、背景�
       b.fromCache = true; b.cachedAt = c.ts || (qe && qe.ts) || Date.now();
       return b;
     };
-    let b = tryKey("agg5_" + code + "_" + cfgKey(cfg), cfg);
+    let b = tryKey("agg6_" + code + "_" + cfgKey(cfg), cfg);
     if (b) return b;
     // 門檻換過：掃索引找同股其他門檻累計，先顯示（標其門檻）背景重算
     let idx = []; try { idx = JSON.parse(store.get("fugle_agg_index") || "[]"); } catch(e) {}
     const cand = (Array.isArray(idx) ? idx : [])
-      .filter(e => e && e.key && e.key.startsWith("agg5_" + code + "_"))
+      .filter(e => e && e.key && e.key.startsWith("agg6_" + code + "_"))
       .sort((a, b2) => (b2.ts || 0) - (a.ts || 0));
     for (const e of cand) { b = tryKey(e.key, null); if (b) return b; }
     return null;
@@ -1909,7 +2011,7 @@ async function yahooChart(symbol, range, interval, opts) {
       const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(symbol) +
         "?range=" + range + "&interval=" + interval + "&includePrePost=" + (pp ? "true" : "false");
       const r = await httpGet(url);
-      if (r.status !== 200) { const e = new Error("Yahoo Finance 錯誤 " + r.status); e.code = r.status; throw e; }
+      if (r.status !== 200) { const e = new Error(r.status === 0 ? "Yahoo Finance 連線被擋（網頁版多為 CORS 跨域限制，需設定頁填 CORS 代理，或改用富果 Key／鉅亨備援）" : "Yahoo Finance 錯誤 " + r.status); e.code = r.status; throw e; }
       const j = JSON.parse(r.body);
       const res = j.chart && j.chart.result && j.chart.result[0];
       if (!res) throw new Error("Yahoo Finance 無資料");
@@ -1970,6 +2072,56 @@ function parseYahooIntraday(res, stock) {
     points, refPrice: meta.previousClose != null ? meta.previousClose : meta.chartPreviousClose, closePrice: meta.regularMarketPrice,
     totalVolume: cumVol, threshold,
     cachedAt: res._cacheStale ? res._cacheTs : null, updatedAt: new Date()};
+}
+
+/* v215 鉅亨分時備援：ws.api.cnyes.com 有 CORS（*），網頁版 Yahoo 被擋時
+   改走鉅亨 1分K＋即時報價，量價推估口徑同 Yahoo 版（中位數2倍歸大戶），
+   明標鉅亨推估、非逐筆。parseCnyesSpark/QuoteRow 定義在後段（函式宣告提升）。 */
+async function loadCnyesIntraday(stock) {
+  const sec = Math.floor(Date.now() / 1000);
+  const [qr, hr] = await Promise.all([
+    httpGet("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWS:" + stock.code + ":STOCK"),
+    httpGet("https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=TWS:" + stock.code +
+      ":STOCK&resolution=1&from=" + (sec - 6 * 86400) + "&to=" + (sec + 3600))]);
+  if (hr.status !== 200) throw new Error("鉅亨分時 HTTP " + hr.status);
+  const rows = parseCnyesSpark(hr.body);
+  if (rows.length < 2) throw new Error("鉅亨無分時資料");
+  let quote = null;
+  try { quote = parseCnyesQuoteRow((JSON.parse(qr.body).data || [])[0]); } catch(e) {}
+  const day = rows[rows.length - 1].day;
+  const ref = quote && mbarNormDate(quote.date) === mbarNormDate(day) ? quote.ref : null;
+  const vols = rows.map(r => r.vol || 0).filter(v => v > 0).sort((a, b) => a - b);
+  const median = vols.length ? vols[Math.floor(vols.length / 2)] : 0;
+  const threshold = median * 2;
+  let big = 0, retail = 0, bigAmt = 0, retailAmt = 0, bigVol = 0, retailVol = 0;
+  let cumVol = 0, cumAmt = 0, prevClose = ref;
+  const points = rows.map(r => {
+    const dir = prevClose != null ? (r.close > prevClose ? 1 : r.close < prevClose ? -1 : 0) : 0;
+    const amt = (r.vol || 0) * r.close * 1000;
+    let bigBuy = 0, bigBuyAmt = 0, bigSell = 0, bigSellAmt = 0;
+    if (threshold > 0 && (r.vol || 0) >= threshold) {
+      bigVol += r.vol; big += dir * r.vol; bigAmt += dir * amt;
+      if (dir > 0) { bigBuy = r.vol; bigBuyAmt = amt; }
+      else if (dir < 0) { bigSell = r.vol; bigSellAmt = amt; }
+    } else { retailVol += r.vol || 0; retail += dir * (r.vol || 0); retailAmt += dir * amt; }
+    cumVol += r.vol || 0; cumAmt += (r.vol || 0) * r.close; prevClose = r.close;
+    return {t: pad(9 + Math.floor(r.min / 60)) + ":" + pad(r.min % 60), min: r.min,
+      close: r.close, hi: r.hi != null ? r.hi : r.close, lo: r.lo != null ? r.lo : r.close,
+      vwap: r.vwap != null ? r.vwap : (cumVol ? cumAmt / cumVol : r.close),
+      vol: r.vol || 0, big, retail, bigAmt, retailAmt, bigVol, retailVol,
+      bigBuy, bigBuyAmt, bigSell, bigSellAmt};
+  });
+  return {source: "cnyes", date: day, points, refPrice: ref,
+    closePrice: quote && quote.price != null ? quote.price : rows[rows.length - 1].close,
+    totalVolume: quote && quote.vol != null ? quote.vol : cumVol,
+    threshold, updatedAt: new Date()};
+}
+async function loadIntradayFallback(stock, force) { // Yahoo -> 鉅亨（網頁版 CORS 備援）
+  try { return await loadYahooIntraday(stock, force ? {force: true} : null); }
+  catch(e) {
+    try { const d = await loadCnyesIntraday(stock); d.fugleError = e.message; return d; }
+    catch(e2) { throw new Error(e.message + "；鉅亨備援也失敗：" + e2.message); }
+  }
 }
 /* ============ charts ============ */
 function setupCanvas(cv, hCss, wCss) {
@@ -2293,6 +2445,7 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
   }
 }
 function fmtPrice(v) { if (v == null || !isFinite(v)) return "--"; return Math.abs(v) >= 1000 ? fmt(v) : (Math.round(v * 100) / 100).toString(); }
+function fmtPrice2(v) { if (v == null || !isFinite(v)) return "--"; return Math.abs(v) >= 1000 ? fmt(v) : (+v).toFixed(2); }
 function flowVal(p, who) {
   if (S.unit === "amt") return (who === "big" ? p.bigAmt : p.retailAmt) / 1e8;
   return who === "big" ? p.big : p.retail;
@@ -2510,10 +2663,42 @@ async function loadK(stock, period) {
     res = await yahooChart(stock.sym, range, interval);
   } else {
     try { res = await yahooChart(yahooSymbol(stock), range, interval); }
-    catch(e) { res = await yahooChart(stock.code + ".TW", range, interval); }
+    catch(e) {
+      try { res = await yahooChart(stock.code + ".TW", range, interval); }
+      catch(e2) { return loadCnyesK(stock, period, e2); } // v215 網頁版 Yahoo CORS 被擋改鉅亨
+    }
   }
   return parseKBars(res, interval, stock.sym ? 1 : 1000,
     stock.sym ? (res.meta && res.meta.gmtoffset) : 8 * 3600);
+}
+
+const CNYES_KRES = {"1分": ["1", 2], "5分": ["5", 31], "15分": ["15", 31],
+  "30分": ["30", 62], "60分": ["60", 186], "日K": ["D", 760],
+  "週K": ["W", 3650], "月K": ["M", 3650]};
+async function loadCnyesK(stock, period, yahooErr) {
+  const cfg = CNYES_KRES[period];
+  if (!cfg) throw yahooErr;
+  const sec = Math.floor(Date.now() / 1000);
+  const r = await httpGet("https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=TWS:" +
+    stock.code + ":STOCK&resolution=" + cfg[0] + "&from=" + (sec - cfg[1] * 86400) +
+    "&to=" + (sec + 3600));
+  if (r.status !== 200) throw new Error((yahooErr ? yahooErr.message + "；" : "") + "鉅亨K線 HTTP " + r.status);
+  const d = (JSON.parse(r.body) || {}).data;
+  if (!d || !Array.isArray(d.t) || !d.t.length)
+    throw new Error((yahooErr ? yahooErr.message + "；" : "") + "鉅亨無K線資料");
+  const intraday = period.endsWith("分");
+  const bars = [];
+  for (let i = d.t.length - 1; i >= 0; i--) { // 鉅亨 t 降冪 -> 升冪
+    if (d.c[i] == null) continue;
+    const dt = new Date(d.t[i] * 1000 + 8 * 3600e3);
+    bars.push({t: d.t[i] + 8 * 3600,
+      label: (dt.getUTCMonth() + 1) + "/" + dt.getUTCDate() + (intraday ?
+        " " + pad(dt.getUTCHours()) + ":" + pad(dt.getUTCMinutes()) : ""),
+      o: d.o[i] != null ? d.o[i] : d.c[i], h: d.h[i] != null ? d.h[i] : d.c[i],
+      l: d.l[i] != null ? d.l[i] : d.c[i], c: d.c[i], v: d.v[i] != null ? d.v[i] : 0});
+  }
+  if (!bars.length) throw new Error("鉅亨無K線資料");
+  return bars.slice(-K_BARS);
 }
 function parseKBars(res, interval, volDiv, tzOffSec) {
   const ts = res.timestamp || [], q = res.indicators.quote[0];
@@ -5516,26 +5701,108 @@ function renderBookPanel(s, d) {
     if (d) h += "<div class=\"dyn-line\" data-dyn=\"1\">現價 " +
       (d.closePrice != null ? fmtPrice(d.closePrice) : "--") + "・總量 " +
       fmt(d.totalVolume || 0) + "張・昨收 " + (ref != null ? fmtPrice(ref) : "--") + "</div>" +
-      "<div class=\"src\">資料來源：" + (d.source === "fugle" ? "富果" : "Yahoo 延遲推估版") +
+      "<div class=\"src\">資料來源：" + (d.source === "fugle" ? "富果" : d.source === "cnyes" ? "鉅亨推估版" : "Yahoo 延遲推估版") +
       "；五檔需富果 quote 或證交所 MIS，抓不到不假造</div>";
     return h;
   }
-  const asks = [...B.asks].reverse(), labels = ["賣五", "賣四", "賣三", "賣二", "賣一"];
-  h += asks.map((x, i) => row(labels[labels.length - asks.length + i] || "賣", x)).join("");
-  h += "<div class=\"book-row\" style=\"background:var(--card2)\"><span>現價</span>" +
-    "<span class=\"bp " + (B.last != null && ref ? cls(B.last - ref) : "") + "\">" +
-    (B.last != null ? fmtPrice(B.last) : "--") + "</span><span class=\"bv\">總量 " +
-    (B.totalVol != null ? fmt(B.totalVol) + "張" : "--") + "</span></div>";
-  h += B.bids.map((x, i) => row("買" + "一二三四五"[i], x)).join("");
+  // 左右配置（v211，比照使用者截圖）：左買右賣、量條依量比例、紅綠比例條、統計格
   const bidTot = B.bids.reduce((a, x) => a + (x.size || 0), 0);
   const askTot = B.asks.reduce((a, x) => a + (x.size || 0), 0);
   const tot = bidTot + askTot;
-  h += "<div class=\"dyn-line\" data-dyn=\"1\">委買合計 " + fmt(bidTot) + "張・委賣合計 " + fmt(askTot) + "張" +
-    (tot ? "・委買占比 " + (bidTot / tot * 100).toFixed(1) + "%" : "") +
+  const maxSize = Math.max(1, ...B.bids.map(x => x.size || 0),
+    ...B.asks.map(x => x.size || 0));
+  const barW = x => x && x.size ? Math.max(3, x.size / maxSize * 55) : 0;
+  const volCell = (x, side) => "<div class=\"bcell bvol " + side + "\">" +
+    "<span class=\"bbar\" style=\"width:" + barW(x).toFixed(1) + "%\"></span>" +
+    "<span class=\"bnum\">" + (x && x.size != null ? fmt(x.size) : "--") + "</span></div>";
+  const priceCell = (x, side) => "<div class=\"bcell bprice " + side + " " +
+    (x && ref ? cls(x.price - ref) : "") + "\">" +
+    (x ? fmtPrice(x.price) : "--") + "</div>";
+  h += "<div class=\"book-io\"><span>內 --%</span><span>外 --%</span></div>";
+  h += "<div class=\"book2\"><div class=\"bh l\">委買量</div><div class=\"bh\" style=\"text-align:right\">買價</div>" +
+    "<div class=\"bh\">賣價</div><div class=\"bh r\">委賣量</div>";
+  for (let i = 0; i < 5; i++) {
+    const b = B.bids[i], a = B.asks[i];
+    h += volCell(b, "bid") + priceCell(b, "bid") + priceCell(a, "ask") + volCell(a, "ask");
+  }
+  h += "</div>";
+  const bidPct = tot ? bidTot / tot * 100 : 50;
+  h += "<div class=\"book-ratio\"><div class=\"rb\" style=\"width:" + bidPct.toFixed(1) +
+    "%\"></div><div class=\"ra\" style=\"width:" + (100 - bidPct).toFixed(1) + "%\"></div></div>" +
+    "<div class=\"book-tot\"><span>" + fmt(bidTot) + " (" + bidPct.toFixed(0) + "%)</span>" +
+    "<span>(" + (100 - bidPct).toFixed(0) + "%) " + fmt(askTot) + "</span></div>";
+  const hi = d && d.highPrice != null ? d.highPrice : null;
+  const lo = d && d.lowPrice != null ? d.lowPrice : null;
+  const stat = (k, v, c) => "<div><span>" + k + "</span><b" +
+    (c ? " class=\"" + c + "\"" : "") + ">" + v + "</b></div>";
+  h += "<div class=\"book-stat\">" +
+    stat("單量", "--") +
+    stat("估量", "--") +
+    stat("總量", B.totalVol != null ? fmt(B.totalVol) : "--") +
+    stat("量增減", "--") +
+    stat("振幅", hi != null && lo != null && ref ?
+      ((hi - lo) / ref * 100).toFixed(1) + "%" : "--") +
+    stat("高低價差", hi != null && lo != null ? fmtPrice(hi - lo) : "--") +
+    stat("開盤", d && d.openPrice != null ? fmtPrice(d.openPrice) : "--") +
+    stat("昨收", ref != null ? fmtPrice(ref) : "--") +
+    stat("最高", hi != null ? fmtPrice(hi) : "--", "pos") +
+    stat("最低", lo != null ? fmtPrice(lo) : "--", "neg") +
+    stat("內盤", "--") + stat("外盤", "--") + stat("中立", "--") +
+    "</div>";
+  h += "<div class=\"dyn-line\" data-dyn=\"1\">現價 " +
+    (B.last != null ? fmtPrice(B.last) : "--") +
     (B.time ? "・更新 " + esc(B.time) : "") +
-    (B.err ? "・<span class=\"err\">" + esc(B.err) + "（以下為上次資料）</span>" : "") + "</div>" +
-    "<div class=\"src\">來源：" + esc(B.src) + "</div>";
+    (B.err ? "・<span class=\"err\">" + esc(B.err) + "（上次資料）</span>" : "") + "</div>" +
+    "<div class=\"src\">來源：" + esc(B.src) + "・量單位：張</div>";
   return h;
+}
+
+/* ---- 分時明細列表（v213 比照截圖：時間/買價/賣價/成交/量，列多緊湊） ---- */
+function tickDir(t, prevPrice) {
+  if (t.ask != null && t.price >= t.ask) return 1;
+  if (t.bid != null && t.price <= t.bid) return -1;
+  if (prevPrice != null) return t.price > prevPrice ? 1 : t.price < prevPrice ? -1 : 0;
+  return 0;
+}
+function renderTickList(s, d) {
+  const ref = d.refPrice;
+  const head = "<div class=\"tick-head\"><span>時間</span><span>買價</span>" +
+    "<span>賣價</span><span>成交</span><span>量</span></div>";
+  const raw = rawTradesCache.get(s.code);
+  if (raw && raw.complete && raw.date === d.date && raw.trades.length) {
+    const trades = raw.trades.slice(-120);
+    let prev = raw.trades.length > trades.length
+      ? raw.trades[raw.trades.length - trades.length - 1].price : null;
+    const rows = trades.map(t => {
+      const dir = tickDir(t, prev); prev = t.price;
+      const dt = new Date(t.time);
+      const tm = pad(dt.getUTCHours()) + ":" + pad(dt.getUTCMinutes()) + ":" +
+        pad(dt.getUTCSeconds());
+      const pc = ref ? cls(t.price - ref) : "";
+      const vc = dir > 0 ? "pos" : dir < 0 ? "neg" : "";
+      return "<div class=\"tick-row\"><span>" + tm + "</span>" +
+        "<span class=\"" + (ref && t.bid != null ? cls(t.bid - ref) : "") + "\">" +
+        (t.bid != null ? fmtPrice2(t.bid) : "--") + "</span>" +
+        "<span class=\"" + (ref && t.ask != null ? cls(t.ask - ref) : "") + "\">" +
+        (t.ask != null ? fmtPrice2(t.ask) : "--") + "</span>" +
+        "<span class=\"" + pc + "\">" + fmtPrice2(t.price) + "</span>" +
+        "<span class=\"" + vc + "\">" + fmt(t.size) + "</span></div>";
+    }).reverse().join("");
+    return "<div class=\"src\">逐筆明細最近 " + trades.length +
+      " 筆（新→舊，可捲動）；量紅=外盤、綠=內盤。</div>" +
+      head + "<div class=\"tick-wrap\">" + rows + "</div>";
+  }
+  // 無逐筆快取（Yahoo推估/快取還原）：分鐘明細列多一點，買賣價無資料不假造
+  const pts = d.points.slice(-90).reverse();
+  const rows = pts.map(p => "<div class=\"tick-row\"><span>" + p.t + "</span>" +
+    "<span>--</span><span>--</span>" +
+    "<span class=\"" + (ref ? cls(p.close - ref) : "") + "\">" +
+    fmtPrice2(p.close) + "</span><span>" + fmt(p.vol) + "</span></div>").join("");
+  return "<div class=\"src\">分鐘明細最近 " + pts.length +
+    " 分鐘（新→舊，可捲動）" +
+    (d.source === "fugle" ? "；逐筆明細待下次逐筆載入後顯示" :
+      "；Yahoo 延遲推估版無買賣價") + "。</div>" +
+    head + "<div class=\"tick-wrap\">" + rows + "</div>";
 }
 /* ---- 分時明細 ---- */
 function renderIntradayPanel(s, d) {
@@ -5550,72 +5817,118 @@ function renderIntradayPanel(s, d) {
     "<b>分時明細</b><span class=\"small\">" + esc(d.date || "") + "・" +
     (d.source === "fugle" ? "富果即時逐筆" : "Yahoo 延遲約20分鐘") + "</span></div>" +
     "<div class=\"kv mt\">" +
-    kv("現價", close != null ? fmtPrice(close) : "--", cls(chg)) +
-    kv("漲跌", (chg >= 0 ? "▲" : "▼") + fmtPrice(Math.abs(chg)) +
+    kv("現價", close != null ? fmtPrice2(close) : "--", cls(chg)) +
+    kv("漲跌", (chg >= 0 ? "▲" : "▼") + fmtPrice2(Math.abs(chg)) +
       (ref ? " (" + (chg / ref * 100).toFixed(2) + "%)" : ""), cls(chg)) +
-    kv("開盤", d.openPrice != null ? fmtPrice(d.openPrice) : fmtPrice(pts[0].close)) +
-    kv("昨收", ref != null ? fmtPrice(ref) : "--") +
-    kv("最高", d.highPrice != null ? fmtPrice(d.highPrice)
-      : (ext.hi ? fmtPrice(ext.hi.price) : "--"), "pos") +
-    kv("最低", d.lowPrice != null ? fmtPrice(d.lowPrice)
-      : (ext.lo ? fmtPrice(ext.lo.price) : "--"), "neg") +
-    kv("均價", fmtPrice(last.vwap)) +
+    kv("開盤", d.openPrice != null ? fmtPrice2(d.openPrice) : fmtPrice2(pts[0].close)) +
+    kv("昨收", ref != null ? fmtPrice2(ref) : "--") +
+    kv("最高", d.highPrice != null ? fmtPrice2(d.highPrice)
+      : (ext.hi ? fmtPrice2(ext.hi.price) : "--"), "pos") +
+    kv("最低", d.lowPrice != null ? fmtPrice2(d.lowPrice)
+      : (ext.lo ? fmtPrice2(ext.lo.price) : "--"), "neg") +
+    kv("均價", fmtPrice2(last.vwap)) +
     kv("總量", fmt(d.totalVolume || 0) + "張") +
     "</div><div class=\"src\">上方價格圖：紅漲綠跌、平盤線為昨收、白線均價；" +
-    "點圖拖移看十字游標。以下為最近15分鐘明細（新→舊）。</div>" +
-    "<div class=\"min-row\"><span>時間</span><span>價</span><span>量(張)</span><span>均價</span></div>" +
-    pts.slice(-15).reverse().map(p => "<div class=\"min-row\"><span>" + p.t + "</span>" +
-      "<span class=\"" + (ref ? cls(p.close - ref) : "") + "\">" + fmtPrice(p.close) + "</span>" +
-      "<span>" + fmt(p.vol) + "</span><span>" + fmtPrice(p.vwap) + "</span></div>").join("");
+    "點圖拖移看十字游標。</div>" + renderTickList(s, d);
   return h;
 }
-/* ---- 價量（分價量表） ---- */
-function priceVolumeBuckets(points, maxRows) {
-  const pts = (points || []).filter(p => p.close != null && p.vol > 0);
-  if (!pts.length) return {rows: [], total: 0};
-  const byPrice = {};
-  let total = 0;
-  pts.forEach(p => { byPrice[p.close] = (byPrice[p.close] || 0) + p.vol; total += p.vol; });
-  const prices = Object.keys(byPrice).map(Number).sort((a, b) => b - a);
-  let rows;
-  if (prices.length <= (maxRows || 25)) {
-    rows = prices.map(price => ({lo: price, hi: price, vol: byPrice[price]}));
-  } else {
-    const hi = prices[0], lo = prices[prices.length - 1], n = maxRows || 25;
-    const step = (hi - lo) / n || 1;
-    const buckets = Array.from({length: n}, (_, i) =>
-      ({lo: lo + step * i, hi: lo + step * (i + 1), vol: 0}));
-    pts.forEach(p => {
-      const i = Math.min(n - 1, Math.floor((p.close - lo) / step));
-      buckets[i].vol += p.vol;
-    });
-    rows = buckets.filter(b => b.vol > 0).reverse();
+/* ---- 價量（分價量表 v213 比照截圖籌碼K價量頁） ----
+   成交價/成交量/量條（綠內盤紅外盤灰中立）/成交比例，標記開/壓/現/撐。
+   富果逐筆 agg.pv 為真分價量；無逐筆退分鐘收盤歸屬推估（灰條、明標推估）。 */
+function priceVolumeData(s, d) {
+  const aggPv = d._agg && d._agg.pv;
+  const fromPv = pv => {
+    const rows = Object.keys(pv || {}).map(k => ({price: +k,
+      vol: pv[k].v || 0, inner: pv[k].i || 0, outer: pv[k].o || 0,
+      neutral: pv[k].n || 0})).filter(r => r.price > 0 && r.vol > 0)
+      .sort((a, b) => b.price - a.price);
+    return {rows, total: rows.reduce((a, r) => a + r.vol, 0), estimated: false};
+  };
+  if (aggPv && Object.keys(aggPv).length) {
+    const r = fromPv(aggPv);
+    if (r.total > 0) return r;
   }
-  rows.forEach(r => { r.pct = total ? r.vol / total * 100 : 0; });
-  return {rows, total};
+  const raw = rawTradesCache.get(s.code);
+  if (raw && raw.complete && raw.date === d.date && raw.trades.length) {
+    const memoKey = s.code + "|" + d.date + "|" + raw.trades.length + "|" +
+      raw.trades[raw.trades.length - 1].serial;
+    if (priceVolumeData._memoKey === memoKey) return priceVolumeData._memo;
+    const agg = emptyAgg(); agg.date = d.date;
+    applyTrades(agg, raw.trades, thresholdCfg());
+    const r = fromPv(agg.pv);
+    if (r.total > 0) {
+      priceVolumeData._memoKey = memoKey; priceVolumeData._memo = r;
+      return r;
+    }
+  }
+  const byPrice = {}; let total = 0;
+  (d.points || []).forEach(p => {
+    if (p.close == null || !(p.vol > 0)) return;
+    byPrice[p.close] = (byPrice[p.close] || 0) + p.vol; total += p.vol;
+  });
+  const rows = Object.keys(byPrice).map(k => ({price: +k, vol: byPrice[k],
+    inner: 0, outer: 0, neutral: byPrice[k]}))
+    .sort((a, b) => b.price - a.price);
+  return {rows, total, estimated: true};
 }
 function renderPriceVolPanel(s, d) {
   if (!d || !d.points.length)
     return "<div class=\"msg\" style=\"padding:16px 10px\">分時資料載入中…</div>";
-  const {rows, total} = priceVolumeBuckets(d.points, 25);
+  const {rows, total, estimated} = priceVolumeData(s, d);
+  if (!rows.length)
+    return "<div class=\"msg\" style=\"padding:16px 10px\">尚無成交量資料</div>";
   const cur = d.closePrice != null ? d.closePrice
     : d.points[d.points.length - 1].close;
+  const open = d.openPrice != null ? d.openPrice : d.points[0].close;
+  const nearest = target => {
+    if (target == null) return null;
+    let best = null;
+    rows.forEach(r => { if (!best ||
+      Math.abs(r.price - target) < Math.abs(best.price - target)) best = r; });
+    return best;
+  };
+  const curRow = nearest(cur), openRow = nearest(open);
+  const above = rows.filter(r => cur != null && r.price > cur);
+  const below = rows.filter(r => cur != null && r.price < cur);
+  const pressRow = above.length
+    ? above.reduce((a, r) => r.vol > a.vol ? r : a) : null;
+  const suppRow = below.length
+    ? below.reduce((a, r) => r.vol > a.vol ? r : a) : null;
   const maxVol = Math.max(...rows.map(r => r.vol), 1);
   let h = "<div class=\"flex\" style=\"justify-content:space-between;margin-top:4px\">" +
-    "<b>分價量表</b><span class=\"small\">合計 " + fmt(total) + "張</span></div>" +
-    "<div class=\"src\">以每分鐘收盤價歸屬該分鐘成交量（非逐筆分價量）；" +
-    "黃色列為現價所在區間，紅/綠為相對昨收。</div>";
+    "<b>價量</b><span class=\"small\">合計 " + fmt(total) + "張</span></div>" +
+    "<div class=\"src\">" + (estimated
+      ? "推估：以每分鐘收盤價歸屬該分鐘成交量（非逐筆分價量），灰條無內外盤分段。"
+      : "富果逐筆分價量；量條綠=內盤、紅=外盤、灰=中立，競價以與前價比較歸類。") +
+    "壓=現價上方量最大價位、撐=下方量最大價位。</div>";
+  h += "<div class=\"pv2-head\"><span></span><span>成交價</span>" +
+    "<span>成交量</span><span></span><span>成交比例</span></div>" +
+    "<div class=\"pv2-wrap\">";
   h += rows.map(r => {
-    const label = r.lo === r.hi ? fmtPrice(r.lo)
-      : fmtPrice(r.lo) + "–" + fmtPrice(r.hi);
-    const isCur = cur != null && cur >= r.lo && cur <= r.hi;
-    return "<div class=\"pv-row" + (isCur ? " cur" : "") + "\">" +
-      "<span class=\"" + (d.refPrice ? cls((r.lo + r.hi) / 2 - d.refPrice) : "") + "\">" +
-      label + "</span><span class=\"pv-track\"><span class=\"pv-bar\" style=\"display:block;width:" +
-      (r.vol / maxVol * 100).toFixed(1) + "%\"></span></span>" +
-      "<span style=\"text-align:right\">" + fmt(r.vol) + "張 " + r.pct.toFixed(1) + "%</span></div>";
+    const marks = [];
+    if (r === openRow) marks.push("開");
+    if (r === pressRow) marks.push("壓");
+    if (r === curRow) marks.push("現");
+    if (r === suppRow) marks.push("撐");
+    const mkCls = r === curRow ? " mk-cur" : r === pressRow ? " mk-press"
+      : r === suppRow ? " mk-supp" : "";
+    const barW = r.vol / maxVol * 100;
+    const seg = (v, clsName) => v > 0
+      ? "<span class=\"" + clsName + "\" style=\"width:" +
+        (v / r.vol * 100).toFixed(1) + "%\"></span>" : "";
+    return "<div class=\"pv2-row" + mkCls + "\">" +
+      "<span class=\"pv2-mark " + (marks.includes("壓") ? "neg"
+        : marks.includes("撐") ? "pos" : "") + "\">" + marks.join("") + "</span>" +
+      "<span class=\"pv2-price " + (d.refPrice ? cls(r.price - d.refPrice) : "") +
+      "\">" + fmtPrice2(r.price) + "</span>" +
+      "<span class=\"pv2-vol\">" + fmt(r.vol) + "</span>" +
+      "<span class=\"pv2-track\" style=\"width:" + barW.toFixed(1) + "%\">" +
+      seg(r.inner, "pv2-in") + seg(r.outer, "pv2-out") +
+      seg(r.neutral, "pv2-neu") + "</span>" +
+      "<span class=\"pv2-pct\">" +
+      (total ? (r.vol / total * 100).toFixed(1) : "0.0") + "%</span></div>";
   }).join("");
-  return h;
+  return h + "</div>";
 }
 function renderStockNewsCard(s) {
   const N = S.stockNews.code === s.code ? S.stockNews
@@ -8353,7 +8666,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 210; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 215; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -9440,12 +9753,7 @@ async function buildSettingsBackupAsync() {
   obj.note = "含以備份密碼加密的富果/Finnhub API Key（AES-256-GCM）；還原需輸入備份密碼";
   return obj;
 }
-function scrollBackupMsgIntoView() { // v196 狀態說明在標題下方，出現時確保看得到
-  const m = $("#backupMsg");
-  if (!m || !m.textContent || !m.getBoundingClientRect) return;
-  const r = m.getBoundingClientRect();
-  if ((r.top < 0 || r.bottom > window.innerHeight) && m.scrollIntoView)
-    m.scrollIntoView({block: "center", behavior: "smooth"});
+function scrollBackupMsgIntoView() { // v214 狀態就地顯示、不捲動（v196 scrollIntoView 誤判：訊息在卡頂、按鈕在下方，完成後把頁面往下捲）
 }
 async function decryptPendingKeysUI() {
   const m = $("#backupMsg");
@@ -9761,7 +10069,7 @@ async function copySettingsUI() {
   }
   let ok = false;
   try { await navigator.clipboard.writeText(el.value); ok = true; } catch(e) {}
-  if (!ok) { try { el.focus(); el.select(); ok = document.execCommand("copy"); } catch(e) {} }
+  if (!ok) { try { el.focus({preventScroll: true}); el.select(); ok = document.execCommand("copy"); } catch(e) {} }
   if (m) m.textContent = ok ? "已複製，貼到 Google Drive 文件/檔案保存即可。" :
     "複製失敗，請長按上方文字全選複製。";
 }
@@ -9895,7 +10203,8 @@ function saveFinnhubKey() {
   if (!v) { $("#fhMsg").textContent = "請先輸入 Key"; return; }
   const r = setFinnhubKey(v);
   $("#fhMsg").textContent = r === "ok" ? "已加密儲存，點「測試連線」驗證" : "儲存失敗：" + r;
-  if (r === "ok") { S.intl = null; setTimeout(render, 600); }
+  if (r === "ok") { S.intl = null; setTimeout(() => { render();
+    const m2 = $("#fhMsg"); if (m2) m2.textContent = "已加密儲存，點「測試連線」驗證"; }, 600); } // v214 重渲染後重寫狀態、不被洗掉
 }
 function clearFinnhubKey() { setFinnhubKey(""); S.intl = null; render(); }
 async function testFinnhubKey() {
@@ -9918,11 +10227,12 @@ function saveThreshold(v) {
 async function saveKey() {
   const v = $("#fugleKeyInput").value.trim();
   if (!v) { $("#keyMsg").textContent = "請先輸入 Key"; return; }
-  const r = setFugleKey(v);
+  const r = setFugleKey(v); fugleWsStop(); // 換Key舊連線作廢
   $("#keyMsg").textContent = r === "ok" ? "已加密儲存，點「測試連線」驗證" : "儲存失敗：" + r;
-  if (r === "ok") setTimeout(render, 600);
+  if (r === "ok") setTimeout(() => { render();
+    const m2 = $("#keyMsg"); if (m2) m2.textContent = "已加密儲存，點「測試連線」驗證"; }, 600); // v214 同上
 }
-function clearKey() { setFugleKey(""); render(); }
+function clearKey() { setFugleKey(""); fugleWsStop(); render(); }
 async function testKey() {
   const el = $("#keyMsg"); el.textContent = "測試中…";
   try {
@@ -9931,6 +10241,426 @@ async function testKey() {
       "，總量 " + fmt((q.total && q.total.tradeVolume) || 0) + " 張";
   } catch(e) { el.innerHTML = "<span class=\"err\">" + esc(e.message) + "</span>"; }
 }
+/* ============ v212 CT三層載入：手機優先/尾根自組/富果WS＋上限 ============
+   ①先畫本機最完整（agg快取/自選縮圖/種子/SWR K），背景比對補新，
+     空/短/零量不覆蓋完整、逐根union比完整度、日期誠實不混放。
+   ②尾根用即時報價自組 display-only（不入快取），價格沒變不重畫、
+     重畫節流300ms。③富果WS 1連線訂trades+aggregates只給當前股，
+     斷線退REST輪詢。解析物件LRU上限、低階自動降級。 */
+const parsedBarsCache = new Map(); // code|period -> {bars,at,size}
+const PARSED_MAX_ENTRIES = LOW_END_DEVICE ? 6 : 12;
+const PARSED_MAX_CHARS = LOW_END_DEVICE ? 2500000 : 5000000;
+function parsedCacheGet(key) {
+  const e = parsedBarsCache.get(key);
+  if (!e) return null;
+  parsedBarsCache.delete(key); parsedBarsCache.set(key, e); e.at = Date.now();
+  return e.bars;
+}
+function parsedCacheSet(key, bars) {
+  if (!Array.isArray(bars) || !bars.length) return;
+  parsedBarsCache.delete(key);
+  parsedBarsCache.set(key, {bars, at: Date.now(), size: bars.length * 90});
+  let total = 0; for (const e of parsedBarsCache.values()) total += e.size;
+  for (const k of [...parsedBarsCache.keys()]) {
+    if (parsedBarsCache.size <= PARSED_MAX_ENTRIES && total <= PARSED_MAX_CHARS) break;
+    total -= parsedBarsCache.get(k).size; parsedBarsCache.delete(k);
+  }
+}
+function barCompleteness(b) { // 真OHLC+量 > closeOnly > 零量
+  if (!b || b.c == null) return -1;
+  let s = 0;
+  if (b.v > 0) s += 2;
+  if (!(b.o === b.h && b.h === b.l && b.l === b.c)) s += 2;
+  if (b.o != null && b.h != null && b.l != null) s += 1;
+  return s;
+}
+function mergeKBars(oldBars, newBars) { // 逐根union；短/空/零量不覆蓋完整
+  const oldA = (Array.isArray(oldBars) ? oldBars : []).filter(b => b && !b._tail);
+  const newA = Array.isArray(newBars) ? newBars.filter(b => b && !b._tail && b.c != null && b.t != null) : [];
+  if (!newA.length) return {bars: oldA.length === (oldBars||[]).length ? oldBars : oldA, changed: false};
+  if (!oldA.length) return {bars: newA.slice(-280), changed: true};
+  const map = new Map();
+  for (const b of oldA) if (b && b.t != null) map.set(b.t, b);
+  let changed = false;
+  for (const b of newA) {
+    const o = map.get(b.t);
+    if (!o) { map.set(b.t, b); changed = true; continue; }
+    // 新根較完整、或同完整度但值不同（盤中尾根更新）才換
+    if (barCompleteness(b) > barCompleteness(o) ||
+        (barCompleteness(b) === barCompleteness(o) &&
+         (b.c !== o.c || b.h !== o.h || b.l !== o.l || b.v !== o.v))) {
+      map.set(b.t, b); changed = true;
+    }
+  }
+  const bars = [...map.values()].sort((a, b) => a.t - b.t).slice(-280);
+  if (bars.length !== oldA.length) changed = true;
+  return {bars: changed ? bars : oldA, changed};
+}
+function mergeIntradayPoints(oldPts, newPts) {
+  const oldA = Array.isArray(oldPts) ? oldPts : [];
+  const newA = Array.isArray(newPts) ? newPts.filter(p => p && p.close != null) : [];
+  if (!newA.length) return {points: oldA, changed: false};
+  if (!oldA.length) return {points: newA, changed: true};
+  const score = p => (p.vol > 0 ? 2 : 0) + ((p.bigVol || p.retailVol) ? 2 : 0) +
+    (p.hi != null && p.lo != null ? 1 : 0);
+  const map = new Map(oldA.map(p => [p.min, p]));
+  let changed = false;
+  for (const p of newA) {
+    const o = map.get(p.min);
+    if (!o) { map.set(p.min, p); changed = true; }
+    else if (score(p) > score(o) ||
+        (score(p) === score(o) && (p.close !== o.close || p.vol !== o.vol))) {
+      map.set(p.min, p); changed = true;
+    }
+  }
+  const points = [...map.values()].sort((a, b) => a.min - b.min);
+  return {points: changed ? points : oldA, changed};
+}
+function intradaySignature(d) {
+  if (!d) return "";
+  const last = d.points && d.points.length ? d.points[d.points.length - 1] : null;
+  return [d.date, d.source, d.points ? d.points.length : 0,
+    last ? last.min + ":" + last.close + ":" + last.vol : "",
+    d.closePrice, d.totalVolume, d.aggVol, d.incomplete ? 1 : 0].join("|");
+}
+function mergeIntradayBundle(oldD, newD) { // 同日才union；新日直接換（日期誠實）
+  if (!oldD || !newD || oldD.date !== newD.date) return {data: newD, changed: true};
+  const rank = d => d.source === "fugle" ? 3 : (d.source === "yahoo" || d.source === "cnyes") ? 2 : 1;
+  if (rank(oldD) !== rank(newD)) // 不同來源不混累計口徑：高優先整包
+    return rank(newD) > rank(oldD) ? {data: newD, changed: true}
+      : {data: oldD, changed: false};
+  if (oldD.source === "fugle" && (oldD.aggVol || 0) > (newD.aggVol || 0))
+    return {data: oldD, changed: false}; // 舊REST不得蓋WS新tick
+  // 新資料明顯較短/不完整且舊的完整：保留舊points、只更新報價欄位
+  const m = mergeIntradayPoints(oldD.points, newD.points);
+  const data = Object.assign({}, newD, {points: m.points});
+  if (oldD._agg && !newD._agg) { data._agg = oldD._agg; data._quote = oldD._quote; data._cfg = oldD._cfg; }
+  return {data, changed: m.changed || intradaySignature(oldD) !== intradaySignature(data)};
+}
+/* ---- 尾根自組 display-only ---- */
+let tailRenderTimer = null, tailLastPrice = null;
+function tailPatchIntraday(bundle, price, totalVol) {
+  if (!bundle || price == null || !isTradingHours()) return false;
+  if (bundle.date !== fugleTodayStr()) return false;
+  const now = taipeiNow();
+  const min = Math.max(0, Math.min(270, now.getHours() * 60 + now.getMinutes() - 540));
+  const pts = bundle.points || (bundle.points = []);
+  const last = pts[pts.length - 1];
+  if (last && last.min === min && last.close === price && tailLastPrice === price)
+    return false; // 價格沒變不重畫
+  tailLastPrice = price;
+  const mk = pad(Math.floor((min + 540) / 60)) + ":" + pad((min + 540) % 60);
+  if (last && last.min === min) {
+    last.close = price;
+    last.hi = Math.max(last.hi != null ? last.hi : price, price);
+    last.lo = Math.min(last.lo != null ? last.lo : price, price);
+    if (totalVol != null && bundle.aggVol > 0 && !bundle.incomplete)
+      last.vol = Math.max(last.vol || 0, totalVol - (bundle.aggVol - (last.vol || 0)));
+  } else if (!last || min > last.min) {
+    pts.push({t: mk, min, close: price, vwap: last ? last.vwap : price,
+      hi: price, lo: price, vol: 0,
+      big: last ? last.big : 0, retail: last ? last.retail : 0,
+      bigAmt: last ? last.bigAmt : 0, retailAmt: last ? last.retailAmt : 0,
+      bigVol: last ? last.bigVol : 0, retailVol: last ? last.retailVol : 0,
+      bigBuy: 0, bigBuyAmt: 0, bigSell: 0, bigSellAmt: 0, _tail: true});
+  } else return false;
+  bundle.closePrice = price; bundle.lastPrice = price;
+  if (totalVol != null) bundle.totalVolume = totalVol;
+  bundle._tailDisplay = true; // display-only，不寫回agg/SWR快取
+  return true;
+}
+function tailPatchKBars(bars, period, bundle) {
+  if (!Array.isArray(bars) || !bars.length || !bundle || !isTradingHours()) return bars;
+  const price = bundle.closePrice != null ? bundle.closePrice : bundle.lastPrice;
+  if (price == null || bundle.date !== fugleTodayStr()) return bars;
+  const out = bars.slice(); // 新陣列失效指標快取
+  const now = taipeiNow();
+  if (period === "日K") {
+    const t = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 1000;
+    const last = out[out.length - 1];
+    const todayBar = {t, label: (now.getMonth() + 1) + "/" + now.getDate(),
+      o: bundle.openPrice != null ? bundle.openPrice : price,
+      h: bundle.highPrice != null ? Math.max(bundle.highPrice, price) : price,
+      l: bundle.lowPrice != null ? Math.min(bundle.lowPrice, price) : price,
+      c: price, v: bundle.totalVolume || (last ? last.v : 0), _tail: true};
+    if (last && Math.abs(last.t - t) < 86400) out[out.length - 1] =
+      Object.assign({}, last, todayBar, {o: last.o != null ? last.o : todayBar.o});
+    else out.push(todayBar);
+    return out.slice(-280);
+  }
+  const mins = {"1分": 1, "5分": 5, "15分": 15, "30分": 30, "60分": 60}[period];
+  if (!mins) return bars;
+  const curMin = now.getHours() * 60 + now.getMinutes();
+  const bucket = Math.floor(curMin / mins) * mins;
+  const t = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 1000 +
+    bucket * 60;
+  const last = out[out.length - 1];
+  if (last && Math.abs(last.t - t) < mins * 60) {
+    out[out.length - 1] = Object.assign({}, last, {c: price,
+      h: Math.max(last.h, price), l: Math.min(last.l, price), _tail: true});
+  } else {
+    out.push({t, label: (now.getMonth() + 1) + "/" + now.getDate() + " " +
+      pad(Math.floor(bucket / 60)) + ":" + pad(bucket % 60),
+      o: price, h: price, l: price, c: price, v: 0, _tail: true});
+  }
+  return out.slice(-280);
+}
+function scheduleTailRender() { // 節流300ms合併tick重畫
+  if (tailRenderTimer) return;
+  tailRenderTimer = setTimeout(() => {
+    tailRenderTimer = null;
+    if (!S.stock) return;
+    if (S.period === "分時") { drawAllIntraday(); }
+    else if (S.kdata) { S.kdata = tailPatchKBars(S.kdata, S.period, S.intraday); drawK(); }
+    const q = document.querySelector(".quote-row .qp");
+    if (q && S.intraday && S.intraday.closePrice != null)
+      q.textContent = fmtPrice(S.intraday.closePrice);
+  }, 300);
+}
+/* ---- 手機優先種子：自選縮圖/預載種子組臨時bundle ---- */
+function seedIntradayBundle(code) {
+  try {
+    const q0 = S.customQuotes && S.customQuotes[code];
+    const seed = swrPeek("seed_" + code);
+    const qToday = q0 && q0.intra && q0.intra.length >= 2 &&
+      String(q0.date || q0.pointsDate || "").replace(/\D/g, "") ===
+        fugleTodayStr().replace(/\D/g, "");
+    const useQ = !!qToday;
+    const q = useQ ? q0 : null;
+    const intra = useQ ? q0.intra
+      : (seed && seed.data && seed.data.points) || null;
+    if (!intra || intra.length < 2) return null;
+    const date = useQ ? fugleTodayStr() : (seed && seed.data && seed.data.date);
+    if (date !== fugleTodayStr()) return null; // 日期誠實：舊日不冒充當日
+    const points = intra.map(p => ({t: p.t || (pad(Math.floor((p.min + 540) / 60)) + ":" + pad((p.min + 540) % 60)), min: p.min, close: p.close,
+      vwap: p.vwap != null ? p.vwap : p.close, hi: p.hi, lo: p.lo,
+      vol: p.vol || 0, big: 0, retail: 0, bigAmt: 0, retailAmt: 0,
+      bigVol: 0, retailVol: 0, bigBuy: 0, bigBuyAmt: 0, bigSell: 0, bigSellAmt: 0}));
+    const last = points[points.length - 1];
+    return {source: "seed", date, points,
+      refPrice: q && q.ref != null ? q.ref : (seed.data.refPrice || null),
+      closePrice: q && q.price != null ? q.price : last.close,
+      openPrice: q ? q.open : null, highPrice: q ? q.high : null,
+      lowPrice: q ? q.low : null, lastPrice: q ? q.price : last.close,
+      bids: null, asks: null, totalVolume: q ? q.vol : null,
+      incomplete: true, aggVol: 0, fromCache: true,
+      cachedAt: (q && q.sparkTs) || (seed && seed.ts) || Date.now(),
+      updatedAt: new Date()};
+  } catch(e) { return null; }
+}
+/* ---- 富果 WebSocket（免費1連線/5訂閱，只給當前股） ---- */
+const fugleWs = {ws: null, code: "", authed: false, subs: new Map(),
+  backoff: 1000, lastMsg: 0, watchdog: null, reconnectTimer: null,
+  stopped: true, fatal: false, gen: 0, key: ""};
+function fugleWsHealthy() {
+  return !!(fugleWs.ws && fugleWs.authed && fugleWs.lastMsg &&
+    Date.now() - fugleWs.lastMsg < 90000);
+}
+function fugleWsStop() {
+  fugleWs.stopped = true;
+  if (fugleWs.reconnectTimer) { clearTimeout(fugleWs.reconnectTimer); fugleWs.reconnectTimer = null; }
+  if (fugleWs.watchdog) { clearInterval(fugleWs.watchdog); fugleWs.watchdog = null; }
+  fugleWs.gen++;
+  const ws = fugleWs.ws; fugleWs.ws = null; fugleWs.authed = false; fugleWs.subs.clear();
+  if (ws) { try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+    ws.close(); } catch(e) {} }
+}
+function fugleWsStart(code) {
+  if (!code || !fugleKey() || typeof WebSocket === "undefined" ||
+      !isTradingHours()) { fugleWsStop(); return; }
+  if (fugleWs.code === code && fugleWs.key === fugleKey() && fugleWs.ws &&
+      (fugleWs.ws.readyState === 0 || fugleWs.ws.readyState === 1)) return;
+  fugleWsStop();
+  fugleWs.stopped = false; fugleWs.fatal = false; fugleWs.code = code;
+  fugleWs.key = fugleKey(); fugleWs.lastMsg = Date.now();
+  const gen = ++fugleWs.gen, myCode = code;
+  let ws;
+  try { ws = new WebSocket("wss://api.fugle.tw/marketdata/v1.0/stock/streaming"); }
+  catch(e) { return; } // 建連失敗退REST輪詢
+  fugleWs.ws = ws;
+  ws.onopen = () => {
+    try { ws.send(JSON.stringify({event: "auth", data: {apikey: fugleKey()}})); }
+    catch(e) {}
+  };
+  ws.onmessage = ev => {
+    if (gen !== fugleWs.gen || fugleWs.ws !== ws) return; // 舊連線訊息丟棄
+    fugleWs.lastMsg = Date.now();
+    let msg; try { msg = JSON.parse(ev.data); } catch(e) { return; }
+    if (msg.event === "authenticated") {
+      fugleWs.authed = true;
+      for (const channel of ["trades", "aggregates"]) {
+        try { ws.send(JSON.stringify({event: "subscribe",
+          data: {channel, symbol: myCode}})); } catch(e) {}
+      }
+      schedulePoll(); // WS健康後輪詢降為對帳
+      return;
+    }
+    if (msg.event === "subscribed") {
+      for (const d of [].concat(msg.data || []))
+        if (d && d.channel) fugleWs.subs.set(d.channel + ":" + d.symbol, d.id);
+      return;
+    }
+    if (msg.event === "error") {
+      const codeNum = msg.code || (msg.data && msg.data.code);
+      if (codeNum === 1000) fugleWs.fatal = true; // Key/方案問題不重試
+      return;
+    }
+    if (msg.event !== "data" && msg.event !== "snapshot") return;
+    if (!S.stock || S.stock.code !== fugleWs.code) return; // 切股丟棄舊訊息
+    const d = msg.data || {};
+    if ((d.symbol && d.symbol !== myCode) ||
+        (msg.symbol && msg.symbol !== myCode)) return;
+    fugleWs.backoff = 1000; // 收到行情才重置退避
+    if (msg.channel === "trades") fugleWsOnTrade(d);
+    else if (msg.channel === "aggregates") fugleWsOnAggregate(d);
+  };
+  ws.onclose = () => {
+    if (gen !== fugleWs.gen) return;
+    if (fugleWs.ws === ws) { fugleWs.ws = null; fugleWs.authed = false; }
+    schedulePoll(); // 斷線退REST 30秒輪詢
+    if (fugleWs.stopped || fugleWs.fatal || !S.stock ||
+        S.stock.code !== fugleWs.code || document.hidden) return;
+    const wait = fugleWs.backoff;
+    fugleWs.backoff = Math.min(60000, fugleWs.backoff * 2);
+    fugleWs.reconnectTimer = setTimeout(() => {
+      if (!fugleWs.stopped && S.stock && S.stock.code === fugleWs.code)
+        fugleWsStart(fugleWs.code);
+    }, wait + Math.random() * 1000);
+  };
+  ws.onerror = () => { try { ws.close(); } catch(e) {} };
+  fugleWs.watchdog = setInterval(() => {
+    if (fugleWs.lastMsg && Date.now() - fugleWs.lastMsg > 90000 && fugleWs.ws)
+      try { fugleWs.ws.close(); } catch(e) {} // 死連線觸發重連
+  }, 15000);
+}
+function fugleWsOnTrade(d) {
+  if (!d || d.price == null || !d.size || d.isTrial) return;
+  const bundle = S.intraday;
+  if (bundle && bundle._agg && bundle._quote && bundle.date === fugleTodayStr()) {
+    const t = {price: d.price, size: d.size, bid: d.bid, ask: d.ask,
+      volume: d.volume, serial: d.serial || 0,
+      time: Math.floor((d.time || 0) / 1000) + 8 * 3600 * 1000};
+    const before = bundle._agg.cumVol;
+    applyTrades(bundle._agg, [t], bundle._cfg || thresholdCfg());
+    if (bundle._agg.cumVol !== before) {
+      const nb = fugleBundle(bundle._quote, bundle._agg,
+        bundle._cfg || thresholdCfg());
+      nb._agg = bundle._agg; nb._quote = bundle._quote; nb._cfg = bundle._cfg;
+      S.intraday = nb;
+    }
+  }
+  if (S.intraday && tailPatchIntraday(S.intraday, d.price,
+      d.volume != null ? d.volume : null)) scheduleTailRender();
+}
+function fugleWsOnAggregate(d) {
+  if (!d) return;
+  const price = d.lastPrice != null ? d.lastPrice : d.closePrice;
+  const totalVol = d.total && d.total.tradeVolume != null ? d.total.tradeVolume : null;
+  if (S.intraday && S.intraday.date === (d.date || fugleTodayStr())) {
+    if (d.bids) S.intraday.bids = d.bids;
+    if (d.asks) S.intraday.asks = d.asks;
+    if (d.highPrice != null) S.intraday.highPrice = d.highPrice;
+    if (d.lowPrice != null) S.intraday.lowPrice = d.lowPrice;
+    if (price != null && tailPatchIntraday(S.intraday, price, totalVol))
+      scheduleTailRender();
+  }
+  if (S.stockTab === "book" && S.stock && (d.bids || d.asks) &&
+      (!d.date || d.date === fugleTodayStr())) {
+    S.stockBook = {code: S.stock.code, bids: parseBookLevels(d.bids),
+      asks: parseBookLevels(d.asks), src: "富果即時五檔", loading: false,
+      updatedAt: Date.now(), err: "", last: price, totalVol, time: ""};
+    if (typeof renderStockBody === "function") {
+      if (!fugleWs._bookTimer) fugleWs._bookTimer = setTimeout(() => {
+        fugleWs._bookTimer = null;
+        if (S.stock && S.stockTab === "book") renderStockBody();
+      }, 500);
+    }
+  }
+}
+/* ---- 預載自選分時種子+日K（分批、避富果60次/分） ---- */
+let preloadRunning = false;
+async function preloadCustomIdle() {
+  if (preloadRunning || document.hidden) return;
+  preloadRunning = true;
+  try {
+    const list = (S.custom || []).filter(c => c && !c.intl)
+      .slice(0, LOW_END_DEVICE ? 5 : 10);
+    for (const c of list) {
+      if (document.hidden) break;
+      // 日K走Yahoo不吃富果額度；已有解析快取就跳過
+      if (!parsedCacheGet(c.code + "|日K")) {
+        try {
+          const bars = await loadK(c, "日K");
+          const old = swrPeek("k_" + c.code + "_日K");
+          const m = mergeKBars(old && old.data, bars);
+          swrStore("k_" + c.code + "_日K", m.bars);
+          parsedCacheSet(c.code + "|日K", m.bars);
+        } catch(e) {}
+      }
+      // 分時種子：富果candles一檔一次、間隔拉開避額度；已有新鮮種子跳過
+      const seed = swrPeek("seed_" + c.code);
+      if (fugleKey() && isTradingHours() && !fugleCooling() &&
+          !(seed && Date.now() - seed.ts < 300000 &&
+            seed.data && seed.data.date === fugleTodayStr())) {
+        try {
+          const data = await fugleGet("intraday/candles/" + c.code);
+          const pts = parseMbarFugleCandles(data, 540, 270);
+          const seedDate = pts && pts.dates && pts.dates.length
+            ? pts.dates[pts.dates.length - 1] : fugleTodayStr();
+          if (pts && pts.length >= 2 && seedDate === fugleTodayStr())
+            swrStore("seed_" + c.code, {date: seedDate, points: pts.map(x =>
+              Object.assign({}, x, {t: pad(Math.floor((x.min + 540) / 60)) + ":" +
+                pad((x.min + 540) % 60)})),
+              refPrice: data.referencePrice || null});
+        } catch(e) {}
+        await new Promise(r => setTimeout(r, 6000)); // ≤10次/分不搶當前頁額度
+      } else {
+        await new Promise(r => setTimeout(r, 300));
+      }
+    }
+  } finally { preloadRunning = false; }
+}
+let preloadScheduled = false;
+function schedulePreload() {
+  if (preloadScheduled || preloadRunning) return;
+  preloadScheduled = true;
+  const run = () => { preloadScheduled = false;
+    if (!S.stock) preloadCustomIdle().catch(() => {}); };
+  if (typeof requestIdleCallback === "function")
+    requestIdleCallback(run, {timeout: 8000});
+  else setTimeout(run, 4000);
+}
+/* ---- K線背景比對：盤中每分鐘、收盤後5分鐘，相同不重畫 ---- */
+let kRefreshTimer = null;
+function stopKRefresh() {
+  if (kRefreshTimer) { clearTimeout(kRefreshTimer); kRefreshTimer = null; }
+}
+function scheduleKRefresh() {
+  stopKRefresh();
+  if (!S.stock || S.period === "分時" || document.hidden) return;
+  const delay = isTradingHours() ? 60000 : 300000;
+  kRefreshTimer = setTimeout(async () => {
+    kRefreshTimer = null;
+    if (!S.stock || S.period === "分時") return;
+    const code = S.stock.code, period = S.period, seq = periodSeq;
+    try {
+      const bars = await loadK(S.stock, period);
+      if (seq !== periodSeq || !S.stock || S.stock.code !== code ||
+          S.period !== period) return;
+      const cleanBase = parsedCacheGet(code + "|" + period) ||
+        (swrPeek("k_" + code + "_" + period) || {}).data;
+      const m = mergeKBars(cleanBase, bars);
+      if (m.changed) {
+        swrStore("k_" + code + "_" + period, m.bars);
+        parsedCacheSet(code + "|" + period, m.bars);
+        S.kdata = tailPatchKBars(m.bars, period, S.intraday);
+        drawK();
+      } // 相同不重畫
+    } catch(e) {}
+    scheduleKRefresh();
+  }, delay);
+}
+
 /* ============ stock page ============ */
 function openStock(code) {
   const r = S.inst && S.inst.byCode[code];
@@ -9940,6 +10670,11 @@ function openStock(code) {
     : {code, name: code, market: "上市", etf: /^00\d{2,4}[A-Z]?$/.test(code)};
   S.period = "分時"; S.stockTab = "flow"; S.cursorMin = null; S.cursorK = null; S.kView = null; cancelCursorHide();
   S.intraday = null; S.kdata = null; S.stockMsg = ""; S.stockError = "";
+  // v212 手機優先：首幀先畫本機最完整（agg快取>種子），背景再補新
+  try { S.intraday = fugleCachedIntraday(code) || seedIntradayBundle(code) ||
+      yahooCachedIntraday(S.stock);
+    if (S.intraday) S.stockMsg = "快取先顯示，更新中…";
+  } catch(e) {}
   S.pollDelayMs = POLL_BASE_MS; S.pollNote = ""; S.lastUpdatedAt = null; stopPoll();
   S.fund = null; S.stockFut = null;
   stockSeq++; periodSeq++; discussSeq++; bookSeq++; stockNewsSeq++;
@@ -9948,6 +10683,7 @@ function openStock(code) {
   S.stockDiscuss = {code, sort: S.stockDiscuss.sort || "latest", items: [], loading: false, updatedAt: null, err: ""};
   S.stockNews = {code, items: [], loading: false, updatedAt: null, err: ""};
   render(); scrollPageTop();
+  fugleWsStart(code); // v212 WS只給當前股
   loadStockData();
   loadStockFut(code);
   loadBranch(code, false);
@@ -9958,7 +10694,7 @@ function closeStock() {
   stockSeq++; periodSeq++; discussSeq++; bookSeq++; stockNewsSeq++;
   S.loadingStock = ""; S.updating = false;
   S.stock = null;
-  stopPoll();
+  stopPoll(); stopKRefresh(); fugleWsStop();
   render(); scrollPageTop();
 }
 // Back key：先處理 app 內返回（個股頁回上一頁、自訂清單編輯模式退出），
@@ -10066,6 +10802,7 @@ function saveYtUrl() {
 function resetYtUrl() {
   store.set("yt_live_url", "");
   render();
+  const el = $("#ytMsg"); if (el) el.textContent = "已還原預設直播連結"; // v214 就地狀態
 }
 function toastMsg(msg) {
   try { if (hasNative && Native.toast) { Native.toast(msg); return; } } catch(e) {}
@@ -10089,10 +10826,12 @@ function schedulePoll() {
   stopPoll();
   if (!S.stock || S.period !== "分時" || !isTradingHours()) return;
   if (typeof document !== "undefined" && document.hidden) return;
+  // v212 WS健康時REST降為每分鐘對帳；斷線退30秒輪詢（429退避優先）
+  const delay = fugleWsHealthy() ? Math.max(60000, S.pollDelayMs) : S.pollDelayMs;
   S.pollTimer = setTimeout(() => {
     S.pollTimer = null;
     if (S.stock && S.period === "分時" && isTradingHours()) loadStockData();
-  }, S.pollDelayMs);
+  }, delay);
 }
 function manualRefresh() {
   if (!S.stock || S.updating) return;
@@ -10114,7 +10853,7 @@ async function loadStockData(force) {
         const cached = fugleCachedIntraday(stock.code);
         if (cached) { S.intraday = cached;
           setStockMsg("快取 " + fugleCacheClock(cached.cachedAt).slice(0,5) + " 先顯示，更新中…"); }
-        else { const yc = yahooCachedIntraday(stock);
+        else { const yc = seedIntradayBundle(stock.code) || yahooCachedIntraday(stock);
           if (yc) { S.intraday = yc;
             setStockMsg("快取 " + fugleCacheClock(yc.cachedAt).slice(0,5) + " 先顯示（Yahoo推估），富果更新中…"); } }
       }
@@ -10124,13 +10863,15 @@ async function loadStockData(force) {
         if (!stale()) setStockMsg(note || ("富果逐筆回補中…第 " + pages + " 批，約 " + fmt(n) + " 筆"));
       }, force ? {force: true, seq} : {seq});
       if (stale()) return;
-      S.intraday = data;
+      const mg = mergeIntradayBundle(S.intraday, data); // v212 union不覆蓋完整
+      S.intraday = mg.data; S._intradayChanged = mg.changed;
     } else {
-      setStockMsg("Yahoo 分時載入中…（未設定富果 Key，使用量價推估版）");
+      setStockMsg("分時載入中…（未設定富果 Key，使用量價推估版）");
       renderStockBody();
-      const data = await loadYahooIntraday(stock, force ? {force: true} : null);
+      const data = await loadIntradayFallback(stock, force);
       if (stale()) return;
-      S.intraday = data;
+      const mg2 = mergeIntradayBundle(S.intraday, data);
+      S.intraday = mg2.data; S._intradayChanged = mg2.changed;
     }
     setStockMsg("");
     if (fugleCooling()) { // 429退回快取算成功也不得30秒重打富果
@@ -10151,14 +10892,14 @@ async function loadStockData(force) {
       S.intraday.cachedAt = S.intraday.cachedAt || Date.now();
       setStockMsg("");
     } else try { // 富果抓不到/不完整 -> Yahoo 當日1分K補圖＋推估，標明
-      setStockMsg("富果抓不到/不完整，改抓 Yahoo 當日分時補圖…");
-      const data = await loadYahooIntraday(stock, force ? {force: true} : null);
+      setStockMsg("富果抓不到/不完整，改抓當日分時補圖…");
+      const data = await loadIntradayFallback(stock, force);
       if (stale()) return;
       S.intraday = data;
       S.intraday.fugleError = e.message;
       setStockMsg("");
     } catch(e2) {
-      S.stockError = "分時載入失敗：" + e.message + "；Yahoo 備援也失敗：" + e2.message;
+      S.stockError = "分時載入失敗：" + e.message + "；備援也失敗：" + e2.message;
       setStockMsg("");
     }
   } finally {
@@ -10179,22 +10920,29 @@ async function setPeriod(p) {
   const seq = ++periodSeq, code = S.stock && S.stock.code;
   const stale = () => seq !== periodSeq || !S.stock || S.stock.code !== code || S.period !== p;
   S.period = p; S.cursorK = null; S.kView = null; cancelCursorHide();
-  if (p !== "分時") stopPoll();
+  if (p !== "分時") stopPoll(); else stopKRefresh();
   renderStockBody();
   if (p === "分時") { loadStockData(); return; }
   if (p !== "分時") {
     const msg = $("#stockMsg");
-    const _ke = swrPeek("k_"+S.stock.code+"_"+p);
-    if (_ke && _ke.data && _ke.data.length) { S.kdata = _ke.data; drawK();
-      if (msg) msg.textContent = swrLabel(_ke); }
+    const _mem = parsedCacheGet(code + "|" + p); // v212 解析LRU先畫
+    const _ke = _mem ? null : swrPeek("k_"+code+"_"+p);
+    const _seedBars = _mem || (_ke && _ke.data && _ke.data.length ? _ke.data : null);
+    if (_seedBars) { S.kdata = tailPatchKBars(_seedBars, p, S.intraday); drawK();
+      if (msg) msg.textContent = _ke ? swrLabel(_ke) : "快取先顯示，更新中…"; }
     else if (msg) msg.textContent = "K線載入中…";
     try {
       const bars = await loadK(S.stock, p);
-      swrStore("k_"+code+"_"+p, bars);
+      const m = mergeKBars(_seedBars, bars); // v212 union比完整度
+      swrStore("k_"+code+"_"+p, m.bars);
+      parsedCacheSet(code + "|" + p, m.bars);
       if (stale()) return;
-      S.kdata = bars;
       if (msg) msg.textContent = "";
-      drawK();
+      if (m.changed || !_seedBars) { // 相同不重畫
+        S.kdata = tailPatchKBars(m.bars, p, S.intraday);
+        drawK();
+      }
+      scheduleKRefresh(); // 背景比對盤中每分鐘/收盤5分鐘
     } catch(e) { if (!stale() && msg) msg.innerHTML = "<span class=\"err\">K線載入失敗：" + esc(e.message) + "</span>"; }
   }
 }
@@ -13895,7 +14643,8 @@ function pageFootNote() {
   else t = "大人籌碼 v" + esc(installedVersion().name) + "・直連資料源版";
   return "<div class=\"sub page-foot\" data-dyn=\"1\">" + t + "</div>";
 }
-function render() {
+function render() { // v214 重渲染預設保留捲動位置；切頁/進個股由 scrollPageTop 明確回頂
+  const _keepY = window.scrollY || 0;
   migrateTabState();
   document.querySelectorAll("#tabbar button").forEach(b =>
     b.classList.toggle("on", b.dataset.tab === S.tab && !S.stock && !S.intlStock));
@@ -13903,10 +14652,10 @@ function render() {
   if (S.intlStock) { app.innerHTML = renderIntlStock(); renderIntlStockBody();
     renderMbar(); // 國際個股頁隱藏上浮 bar 並清除留白
     if (S.mbar.timer) { clearTimeout(S.mbar.timer); S.mbar.timer = null; }
-    customSchedule(); return; }
+    customSchedule(); if (_keepY) window.scrollTo(0, _keepY); return; }
   if (S.stock) { app.innerHTML = renderStock(); renderStockBody();
     renderMbar(); if (mbarVisible()) loadMbar(false); // 個股頁續用上浮 bar（狀態共用）
-    customSchedule(); return; }
+    customSchedule(); if (_keepY) window.scrollTo(0, _keepY); return; }
   if (S.tab === "advice") { app.innerHTML = renderAdvice(); if (S.adviceSub === "inst") renderRows(); }
   else if (S.tab === "custom") { app.innerHTML = renderCustom(); renderCustomRows(); scheduleCustomLoad();
     if (S.customSearch) customSearch(S.customSearch); } // 自動更新重繪保留搜尋字與結果
@@ -13919,6 +14668,7 @@ function render() {
   renderMbar();
   if (mbarVisible()) loadMbar(false); else if (S.mbar.timer) { clearTimeout(S.mbar.timer); S.mbar.timer = null; }
   customSchedule(); chipsSchedule(); newsSchedule(); moversSchedule(); instSchedule(); marketSchedule();
+  if (_keepY) window.scrollTo(0, _keepY);
 }
 document.querySelectorAll("#tabbar button").forEach(b => b.onclick = () => {
   if (S.tab === b.dataset.tab && !S.stock && !S.intlStock) return;
@@ -13935,7 +14685,7 @@ document.querySelectorAll("#tabbar button").forEach(b => b.onclick = () => {
   });
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { stopPoll(); stopIntlPoll();
+  if (document.hidden) { stopPoll(); stopIntlPoll(); stopKRefresh(); fugleWsStop();
     if (S.mbar.timer) { clearTimeout(S.mbar.timer); S.mbar.timer = null; }
     if (customTimer) { clearTimeout(customTimer); customTimer = null; }
     if (chipsTimer) { clearTimeout(chipsTimer); chipsTimer = null; }
@@ -13957,7 +14707,9 @@ document.addEventListener("visibilitychange", () => {
     autoUpdateOnVisible();
     if (S.tab === "settings" && !S.stock && !S.intlStock) render(); // 回前景刷新 PiP 權限狀態
     if (S.intlStock && S.intlPeriod === "分時") loadIntlStockData();
-    else if (S.stock && S.period === "分時" && isTradingHours()) loadStockData(); }
+    else if (S.stock && S.period === "分時" && isTradingHours()) loadStockData();
+    if (S.stock) { fugleWsStart(S.stock.code); scheduleKRefresh(); }
+    schedulePreload(); }
 });
 let _lastWide = window.innerWidth >= 900; // v206 跨桌面/手機版面門檻才整頁重排（圖表寬度重算）
 window.addEventListener("resize", () => {
@@ -13980,6 +14732,7 @@ try {
   scheduleAutoUpdate(); // 喚醒檢查：啟動延遲1.5秒，不卡首屏
   setTimeout(showKeyPrompt, 1200); // 缺Key提示，不卡首屏
   setTimeout(() => { cloudHistSync(false).catch(() => {}); }, 8000); // v122 雲端歷史小包背景比對（6小時節流、失敗靜默）
+  setTimeout(schedulePreload, 6000); // v212 預載自選分時種子+日K（分批避額度）
 } catch(e) {
   try { if (typeof Native !== "undefined" && Native.hotAssetFail) Native.hotAssetFail(String(e && e.message || e)); } catch(e2) {}
   var _app = document.querySelector("#app");

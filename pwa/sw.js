@@ -1,12 +1,12 @@
 /* 大人籌碼 PWA service worker：只快取殼（index/icons/manifest），
    資料 API 一律走網路不快取（app 內已有同日快取邏輯）。
    index 用 network-first：重新整理即最新版，離線退回上次殼。 */
-const CACHE = "da-ren-chou-ma-shell-v1";
+const CACHE = "da-ren-chou-ma-shell-v2";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png",
   "./icons/icon-maskable-512.png", "./icons/apple-touch-icon.png"];
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(SHELL.map(u => c.add(u)))).then(() => self.skipWaiting())); // v215 icons未部署不擋SW
 });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys =>
