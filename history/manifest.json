@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-26T09:06:53+08:00",
+ "generatedAt": "2026-12-28T09:00:17+08:00",
  "note": "公開非敏感行情歷史小包（法人/指數K/月營收/分時備份），不含個人設定、自選或Key",
  "packs": {
   "inst": {
@@ -53,9 +53,9 @@
    "dataDate": "20261224",
    "rows": 815,
    "bytes": 33880,
-   "sha256": "d017a58d632e91f5dcbe792c5276f9c499323db67d6e1c6bafc6f2d34d5c9c6c",
-   "fnv1a": "6cc889dd",
-   "updatedAt": "2026-12-25T22:21:25+08:00"
+   "sha256": "a2f6f4e70f2847dee75c3fad992c4f1791badba28be51c78a0ebe182117826f7",
+   "fnv1a": "984d7f45",
+   "updatedAt": "2026-12-28T09:00:17+08:00"
   }
  }
 }
