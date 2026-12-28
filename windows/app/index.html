@@ -339,7 +339,7 @@ a{color:var(--blu)}
 .mkt-card-name{font-size:calc(12.5px*var(--fs));color:var(--mut);white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .mkt-card-px{font-size:min(calc(19px*var(--fs)),5.4vw);font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mkt-card-chg{font-size:calc(11px*var(--fs));font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#cvMkt{height:200px}
+#cvMkt{height:260px}
 .mkt-bar-row{display:flex;align-items:center;gap:7px;padding:3px 0;font-size:calc(13px*var(--fs));font-variant-numeric:tabular-nums}
 .mkt-bar-name{flex:0 0 92px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .mkt-bar-track{flex:1;height:13px;background:var(--track);border-radius:3px;overflow:hidden}
@@ -2142,14 +2142,16 @@ function xForMin(min, w, span) { return AXIS_W + (w - AXIS_W - 4) * (min / (span
 function minForX(x, w, span) { span = span || 270;
   return Math.max(0, Math.min(span, Math.round((x - AXIS_W) / (w - AXIS_W - 4) * span))); }
 function axisTicks(axis) {
-  const span = axis.span, step = span <= 420 ? 60 : span <= 780 ? 120 : 240, out = [];
+  const span = axis.span, step = axis.hourly ? 60 :
+    span <= 420 ? 60 : span <= 780 ? 120 : 240, out = []; // v216 夜盤每小時刻度15-5
   for (let m = 0; m <= span; m += step) out.push(m);
   if (out[out.length - 1] !== span) out.push(span);
   return out;
 }
 function axisTickLabel(axis, m) {
   const c = ((axis.startClock + m) % 1440 + 1440) % 1440;
-  return axis.span > 780 ? pad(Math.floor(c / 60)) + ":00" : pad(Math.floor(c / 60));
+  return axis.hourly ? String(Math.floor(c / 60)) :
+    axis.span > 780 ? pad(Math.floor(c / 60)) + ":00" : pad(Math.floor(c / 60));
 }
 function gridTime(ctx, w, h, axis) {
   axis = axis || TW_AXIS;
@@ -2315,7 +2317,8 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
   });
   if (ref) { lo = Math.min(lo, ref); hi = Math.max(hi, ref); }
   const padY = (hi - lo) * 0.08 || 1; lo -= padY; hi += padY;
-  const ph = h - 16 - 44;
+  const volH = axis.volH || 40; // v216 大盤量柱加高
+  const ph = h - 16 - volH - 4;
   const y = v => 6 + ph * (1 - (v - lo) / (hi - lo));
   gridTime(ctx, w, h, axis);
   // 水平格線（頂/昨收/底，比照籌碼K）
@@ -2330,11 +2333,20 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
     ctx.fillStyle = ref && v === ref ? TH.tx : (v >= (ref || v) ? "#f0453a" : "#2ea84f");
     ctx.fillText(fmtP(v), 2, y(v) + 4);
   });
+  if (axis.rightLabels) { // v216 價格刻度左右標示（截圖）
+    ctx.font = canvasFont(11); ctx.textAlign = "right";
+    [hi - padY, ref, lo + padY].forEach(v => {
+      if (v == null) return;
+      ctx.fillStyle = ref && v === ref ? TH.tx : (v >= (ref || v) ? "#f0453a" : "#2ea84f");
+      ctx.fillText(fmtP(v), w - 6, y(v) + 4);
+    });
+    ctx.textAlign = "left";
+  }
   // 量軸藍字（最大量/一半，比照籌碼K左下）
   if (vmax > 0) {
     ctx.font = canvasFont(10); ctx.fillStyle = "#4da3ff";
-    ctx.fillText(fmtVolAxis(vmax), 2, h - 16 - 40 + 10);
-    ctx.fillText(fmtVolAxis(Math.round(vmax / 2)), 2, h - 16 - 20 + 10);
+    ctx.fillText(fmtVolAxis(vmax), 2, h - 16 - volH + 10);
+    ctx.fillText(fmtVolAxis(Math.round(vmax / 2)), 2, h - 16 - volH / 2 + 10);
   }
   // 價格線到昨收漸層填色（上紅下綠，比照籌碼K）
   if (ref) {
@@ -2358,7 +2370,7 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
   pts.forEach((p, i) => {
     const prev = i ? pts[i - 1].close : (ref || p.close);
     ctx.fillStyle = p.close >= prev ? "rgba(240,69,58,.75)" : "rgba(46,168,79,.75)";
-    const vh = vmax ? 40 * p.vol / vmax : 0;
+    const vh = vmax ? volH * p.vol / vmax : 0;
     ctx.fillRect(xForMin(p.min, w, span), h - 16 - vh, bw, vh);
   });
   // 平盤（昨收）線：填色之後再畫，避免被紅/綠填色蓋住看不見（v0.2.28）
@@ -6981,7 +6993,8 @@ const MKT_IDX = {
 function openMktIdx(id) {
   const meta = MKT_IDX[id]; if (!meta) return;
   intlStockSeq++; intlPeriodSeq++; S.intlLoadingSym = "";
-  if (["taiex", "otc", "txf"].includes(id)) S.mkt.card = id; // v204 第三卡台股期貨
+  if (["taiex", "otc"].includes(id)) S.mkt.card = id;
+  if (id === "txf" || id === "txfnight") S.mkt.card = mktTxfSession().cardId; // v216 卡三跟隨交易時段
   S.intlStock = {sym: meta.sym, name: meta.name, sec: "大盤指數", mktId: id, dec: meta.dec};
   S.intlPeriod = "分時"; S.intlIntraday = null; S.intlKdata = null; S.intlKNote = "";
   S.cursorMin = null; S.cursorK = null; S.kView = null; cancelCursorHide();
@@ -7752,6 +7765,27 @@ function mktBars(items, valFmt, colorOf) {
     Math.max(2, Math.abs(s.v) / max * 100).toFixed(1) + "%;background:" + colorOf(s) +
     "\"></span></span><b class=\"" + cls(s.v) + "\">" + valFmt(s.v) + "</b></div>").join("");
 }
+/* v216 卡三依交易時段對調：日盤08:45-13:45台股期貨上卡三、電子盤在列表；
+   夜盤15:00-次日05:00電子盤上卡三、台股期貨在列表；非交易時段維持
+   最後交易者（13:45-15:00日盤剛收、其餘夜盤剛收/週末）並標示。
+   休市日依證交所行事曆快取/種子判斷，不把休市寫成交易中。 */
+function mktTxfSession(nowOpt) {
+  const now = nowOpt || taipeiNow();
+  const clock = now.getHours() * 60 + now.getMinutes();
+  let hol = null; try { hol = twHolidaySetSync(); } catch(e) {}
+  const todayTrade = isTwTradingDay(now, hol);
+  const yestTrade = isTwTradingDay(addDays(now, -1), hol);
+  const dayTrading = todayTrade && clock >= 525 && clock < 825;
+  const nightTrading = (todayTrade && clock >= 900) ||
+    (yestTrade && clock < 300);
+  const night = nightTrading || (!dayTrading &&
+    !(todayTrade && clock >= 825 && clock < 900));
+  return {cardId: night ? "txfnight" : "txf",
+    rowId: night ? "txf" : "txfnight",
+    trading: dayTrading || nightTrading,
+    label: dayTrading ? "日盤交易中" : nightTrading ? "夜盤交易中" :
+      night ? "最近時段・電子盤（非交易時段）" : "最近時段・日盤（非交易時段）"};
+}
 function renderMarket() {
   const M = S.mkt;
   const agg = mktAgg(M.quotes, S.industry, S.shares, S.inst && S.inst.byCode,
@@ -7764,12 +7798,18 @@ function renderMarket() {
     "<button class=\"btn xs\" onclick=\"loadMarket(true)\" " + (M.loading ? "disabled" : "") +
     ">↻ 立即更新</button></div></div></header>";
   if (M.err) h += "<div class=\"small mt\" style=\"color:var(--org)\">" + esc(M.err) + "</div>";
-  if (!["taiex", "otc", "txf"].includes(M.card)) M.card = "taiex"; // v204 舊選電子盤卡退預設加權
+  const sess = mktTxfSession(); // v216 誰正在交易誰放卡三，大圖跟隨
+  if (!["taiex", "otc", "txf", "txfnight"].includes(M.card)) M.card = "taiex";
+  if (M.card === "txf" || M.card === "txfnight") M.card = sess.cardId;
   const cur = M.card === "txf" ? (M.idx.txf || M.txf) : M.idx[M.card];
-  const axis = M.card === "txf" ? MBAR_AXES.txf : MBAR_AXES.taiex;
-  const dec = M.card === "txf" ? 0 : 2;
+  const axis = M.card === "txf" ? MBAR_AXES.txf :
+    M.card === "txfnight" ? MBAR_AXES.txfnight : MBAR_AXES.taiex;
+  const dec = (M.card === "txf" || M.card === "txfnight") ? 0 : 2;
   h += "<div class=\"card\"><div class=\"ctitle\">" +
-    ({taiex: "加權指數", otc: "櫃買指數", txf: "台股期貨"}[M.card]) +
+    ({taiex: "加權指數", otc: "櫃買指數", txf: "台股期貨",
+      txfnight: "台股電子盤"}[M.card]) +
+    ((M.card === "txf" || M.card === "txfnight")
+      ? " <span class=\"small\">" + sess.label + "</span>" : "") +
     "</div>" +
     (cur && cur.points && cur.points.length
       ? "<div onclick=\"openMktIdx('" + M.card + "')\">" +
@@ -7780,17 +7820,19 @@ function renderMarket() {
     "<div class=\"mkt-cards\">" +
     mktIdxCard("taiex", "加權指數", M.idx.taiex, 2) +
     mktIdxCard("otc", "櫃買指數", M.idx.otc, 2) +
-    mktIdxCard("txf", "台股期貨", M.idx.txf || M.txf, 0) + "</div>" +
+    mktIdxCard(sess.cardId, sess.cardId === "txfnight" ? "台股電子盤" : "台股期貨",
+      sess.cardId === "txfnight" ? M.idx.txfnight : (M.idx.txf || M.txf), 0) + "</div>" +
     mktRow("電子指數", M.sub && M.sub.elec, 2, "elec") +
     mktRow("金融保險", M.sub && M.sub.fin, 2, "fin") +
-    mktRow("台股電子盤", M.idx.txfnight, 0, "txfnight") +
+    mktRow(sess.rowId === "txfnight" ? "台股電子盤" : "台股期貨",
+      sess.rowId === "txfnight" ? M.idx.txfnight : (M.idx.txf || M.txf), 0, sess.rowId) +
     mktRow("新加坡富台指", M.twnDay, 1, "twn") +
     mktRow("新加坡富台指電子盤", M.twnNight, 1, "twnnight") +
     (M.twn && M.twn.updated ? "<div class=\"dyn-line\" data-dyn=\"1\">新加坡富台指更新 " + esc(M.twn.updated) + "</div>" : "") +
     "<div class=\"small\">資料來源：電子/金融 " + esc((M.sub && M.sub.src) || "暫無") +
     "；新加坡富台指（SGX TWN）日盤08:45–13:45／電子盤14:00–次日05:15，兩列為最近兩時段收盤、同基準，" +
     twnSrcLabel(M.twn) + (M.twn && M.twn.src === "富途" ? "" : "即時") +
-    "＋HiStock UDF分時。點電子/金融/台股電子盤/富台指列看分時與K線。</div></div>";
+    "＋HiStock UDF分時。卡三依交易時段對調（日盤台股期貨／夜盤台股電子盤），點列看另一時段分時與K線。</div></div>";
   // 貢獻排行
   const contribCol = (title, list, c) =>
     "<div class=\"rank\"><div class=\"rtitle " + c + "\">" + title + "</div>" +
@@ -7890,7 +7932,7 @@ function renderMarket() {
   h += "<div class=\"small\">資料整理、非投資建議；估算口徑如各段標示，來源失敗保留上次資料並註明。</div>";
   setTimeout(() => {
     if (cur && cur.points && cur.points.length && marketVisible())
-      drawPriceChart(cur, axis, false, v => mbarFmt(v, dec), "#cvMkt", 200, true);
+      drawPriceChart(cur, axis, false, v => mbarFmt(v, dec), "#cvMkt", 260, true); // v216 照籌碼K截圖比例加高
   }, 0);
   return h;
 }
@@ -8666,7 +8708,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 215; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 216; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -11612,9 +11654,11 @@ function renderStockBody() {
    MIS 即時值（無分時圖）、期貨自動備援鉅亨即時。 */
 const MBAR_TABS = [["taiex", "加權指數"], ["otc", "櫃買指數"],
   ["txf", "台指期貨"], ["txfnight", "台指電子盤"]];
-const MBAR_AXES = {taiex: {startClock: 540, span: 270}, otc: {startClock: 540, span: 270},
+const MBAR_AXES = {taiex: {startClock: 540, span: 270, hourly: true, rightLabels: true, volH: 52},
+  otc: {startClock: 540, span: 270, hourly: true, rightLabels: true, volH: 52},
   elec: {startClock: 540, span: 270}, fin: {startClock: 540, span: 270},
-  txf: {startClock: 525, span: 300}, txfnight: {startClock: 900, span: 840}};
+  txf: {startClock: 525, span: 300, hourly: true, rightLabels: true, volH: 52},
+  txfnight: {startClock: 900, span: 840, hourly: true, rightLabels: true, volH: 52}}; // v216 大盤圖照截圖刻度
 function mbarVisible() { return !S.intlStock && (S.tab === "custom" || !!S.stock); } // 自訂清單＋台股個股頁（法人表/建議點入亦同）
 function mbarFmt(v, dec) {
   if (v == null || isNaN(v)) return "--";
