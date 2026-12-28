@@ -346,13 +346,11 @@ a{color:var(--blu)}
 .mkt-subtabs button.on{color:var(--tx);font-weight:800;border-bottom-color:var(--yel)}
 /* v218 美股排版寬度照籌碼K截圖：三卡滿寬三等分、期貨列名稱/價/漲跌三欄、
    焦點個股名稱/股價/漲跌幅/總市值四欄比例 */
-.mkt-us-cards{gap:2px;margin:10px -12px 0}
-.mkt-us-cards .mkt-card{border-radius:0;border-left:none;border-right:none;padding:10px 2px 12px}
+/* v219 美股三卡橘框樣式與台灣指數頁一致：滿框橘邊+底色（.mkt-card.on）、
+   圓角與間距同 .mkt-cards，不再滿寬貼邊去左右框 */
 .mkt-us-cards .mkt-card-name{font-size:calc(14px*var(--fs));color:var(--tx)}
 .mkt-us-cards .mkt-card-px{font-size:min(calc(22px*var(--fs)),6vw)}
 .mkt-us-cards .mkt-card-chg{font-size:calc(12px*var(--fs))}
-.mkt-card-etf{font-size:calc(12px*var(--fs));font-weight:700;margin-top:2px;white-space:nowrap}
-.mkt-us-etf{font-size:calc(12px*var(--fs));font-weight:700}
 .mkt-us-row{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,1.25fr);gap:6px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);font-size:calc(15px*var(--fs));font-variant-numeric:tabular-nums;cursor:pointer}
 .mkt-us-row .nm{color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mkt-us-row .px,.mkt-us-row .chg{text-align:right;white-space:nowrap}
@@ -7846,20 +7844,8 @@ const MKT_US_CARDS = [["^IXIC", "那斯達克指數"], ["^GSPC", "S&P500 指數"
 const MKT_US_ROWS = [["NQ=F", "小那斯達克期貨"], ["ES=F", "小S&P500期貨"],
   ["YM=F", "小道瓊期貨"], ["^SOX", "費城半導體"]];
 const MKT_US_FOCUS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "AVGO", "TSM", "BRK-B", "LLY"];
-// v218 Finnhub 免費無指數/期貨即時：指數卡以 ETF（QQQ/SPY/DIA）、費半以 SMH
-// 盤中即時價作替代顯示（卡上另列、明標 ETF 代號，不冒充指數值）；
-// 期貨保留 Yahoo 近24h。個股本來就走 overlayFinnhub 即時覆蓋。
-const MKT_US_ETF = {"^IXIC": "QQQ", "^GSPC": "SPY", "^DJI": "DIA", "^SOX": "SMH"};
-async function fetchMktUsEtf() {
-  const key = finnhubKey();
-  if (!key || usSession() !== "盤中") return {};
-  const out = {};
-  await Promise.all(Object.entries(MKT_US_ETF).map(async ([idx, etf]) => {
-    try { const q = parseFinnhubQuote(await finnhubQuote(etf, key, null), "USD");
-      if (q) out[idx] = Object.assign({etf}, q); } catch(e) {}
-  }));
-  return out;
-}
+// v219 ETF 即時列依使用者要求隱藏（不再抓 QQQ/SPY/DIA/SMH，省 Finnhub 額度）；
+// 指數/費半 Yahoo 延遲、焦點個股盤中 Finnhub 即時，說明收頁底。
 function mktUsCapChange(cap, pct) { // 市值日增減（億美元）：cap 為現市值，倒推昨市值
   if (cap == null || pct == null || !isFinite(cap) || !isFinite(pct) || pct <= -100) return null;
   return cap - cap / (1 + pct / 100);
@@ -7923,8 +7909,6 @@ async function loadMktUs(force) {
       ...MKT_US_FOCUS])];
     await overlayFinnhub(quotes, Object.assign(force ? {force: true} : {}, {priority: priSyms})).catch(() => 0);
     U.quotes = quotes;
-    const etf = await fetchMktUsEtf().catch(() => ({}));
-    if (Object.keys(etf).length) U.etf = etf; else if (usSession() !== "盤中") U.etf = {};
     const intra = Object.assign({}, U.intra);
     await Promise.all(MKT_US_CARDS.map(async ([sym]) => {
       try { intra[sym] = await loadIntlIntraday(sym, force ? {force: true} : null); } catch(e) {}
@@ -7939,7 +7923,7 @@ async function loadMktUs(force) {
     if (marketVisible() && S.mkt.subTab === "us") { const y = window.scrollY; render(); window.scrollTo(0, y); }
     marketSchedule(); }
 }
-function mktUsCard(sym, name, q, etf) {
+function mktUsCard(sym, name, q) {
   const on = ensureMktUs().card === sym, chg = q ? q.chg : null;
   return "<button class=\"mkt-card" + (on ? " on" : "") + "\"" + flashAttr("mktus:" + sym, q && q.price) +
     " onclick=\"setMktUsCard('" + sym + "')\"><div class=\"mkt-card-name\">" + name + "</div>" +
@@ -7947,11 +7931,7 @@ function mktUsCard(sym, name, q, etf) {
     "<div class=\"mkt-card-chg " + cls(chg || 0) + "\">" + (q && chg != null
       ? (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg), sym) +
         (q.pct != null ? "(" + (q.pct >= 0 ? "+" : "") + q.pct.toFixed(2) + "%)" : "")
-      : "--") + "</div>" + (etf
-      ? "<div class=\"mkt-card-etf " + cls(etf.chg || 0) + "\">" + etf.etf + "即時 " +
-        fmtIntlPrice(etf.price, etf.etf) +
-        (etf.pct != null ? " " + (etf.pct >= 0 ? "+" : "") + etf.pct.toFixed(2) + "%" : "") + "</div>"
-      : "") + "</button>";
+      : "--") + "</div></button>";
 }
 function renderMktUsBody() {
   const U = ensureMktUs();
@@ -7967,16 +7947,11 @@ function renderMktUsBody() {
       : "<div class=\"msg\" style=\"padding:30px 6px\">" +
         esc(U.loading ? "分時抓取中…" : "分時暫無資料（來源抓不到，不拿舊圖充數）") + "</div>") +
     "<div class=\"mkt-cards mkt-us-cards\">" + MKT_US_CARDS.map(([sym, name]) =>
-      mktUsCard(sym, name, U.quotes[sym], U.etf && U.etf[sym])).join("") + "</div>" +
+      mktUsCard(sym, name, U.quotes[sym])).join("") + "</div>" +
     MKT_US_ROWS.map(([sym, name]) => {
       const q = U.quotes[sym];
-      const etf = U.etf && U.etf[sym];
       return "<div class=\"mkt-us-row\" onclick=\"openIntlStock('" + sym + "')\"><span class=\"nm\">" +
-        name + " <span class=\"small\">›</span>" + (etf
-          ? "<br><span class=\"mkt-us-etf " + cls(etf.chg || 0) + "\">" + etf.etf + "即時 " +
-            fmtIntlPrice(etf.price, etf.etf) +
-            (etf.pct != null ? " " + (etf.pct >= 0 ? "+" : "") + etf.pct.toFixed(2) + "%" : "") + "</span>"
-          : "") + "</span>" + (q
+        name + " <span class=\"small\">›</span></span>" + (q
           ? "<span class=\"px " + cls(q.chg || 0) + "\">" + fmtIntlPrice(q.price, sym) + "</span>" +
             "<span class=\"chg " + cls(q.chg || 0) + "\">" + (q.chg != null
               ? (q.chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(q.chg), sym) +
@@ -8010,7 +7985,7 @@ function renderMktUsBody() {
       "總市值 Finnhub（億美元、7天快取）。") +
     "個股" + (finnhubKey() ? "盤中 Finnhub 即時、其餘 Yahoo 延遲" : "Yahoo 延遲約15分") + "。</div></div>" +
     // v218 美股報價延遲說明移頁底，不佔上方版面
-    "<div class=\"small\">美股報價說明：指數/費半 Yahoo Finance 延遲約15分，盤中有 Finnhub Key 時卡上另列 ETF 即時（那指 QQQ、S&P500 SPY、道瓊 DIA、費半 SMH）；期貨 Yahoo 近24h（基準前一交易日結算）；焦點個股盤中 Finnhub 即時優先覆蓋。點卡切大圖、點列看分時/K線。時間軸為美東。</div>";
+    "<div class=\"small\">美股報價說明：指數/費半 Yahoo Finance 延遲約15分（Finnhub 免費無指數即時）；期貨 Yahoo 近24h（基準前一交易日結算）；焦點個股盤中有 Finnhub Key 時即時優先覆蓋。點卡切大圖、點列看分時/K線。時間軸為美東。</div>";
   setTimeout(() => {
     if (bundle && bundle.points && bundle.points.length && marketVisible() && S.mkt.subTab === "us")
       drawPriceChart(bundle, Object.assign({}, bundle.axis, {rightLabels: true, volH: 52}),
@@ -8954,7 +8929,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 218; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 219; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
