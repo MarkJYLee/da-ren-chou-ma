@@ -8944,7 +8944,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 220; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 221; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -8991,7 +8991,7 @@ function updateErrText(status) {
    看起來像前幾下沒反應）。平行取版本最高者；全失敗才退避重試一輪。 */
 async function fetchVersionInfo(url, curCode, curAsset) {
   const urls = updateMirrorUrls(url);
-  let best = null, lastStatus = 0;
+  let best = null, lastStatus = 0, lastPrimaryOk = false;
   for (let round = 0; round < 2 && !best; round++) {
     if (round > 0) await updateSleep(1500);
     // v140：不等最慢鏡像——首個成功後只等 800ms 寬限讓其他來源
@@ -9006,15 +9006,19 @@ async function fetchVersionInfo(url, curCode, curAsset) {
       // 上限 4 秒不無限等；選版取最高版、同版優先主來源。
       const armGrace = () => {
         if (grace || done) return;
-        grace = setTimeout(finish, primaryDone ? 300 : 4000);
+        // v221 resume 立即偵測：看到新版只等主來源 900ms 寬限就提示，
+        // 不再等最慢鏡像/主來源 4 秒（落後鏡像新版先提示、下次喚醒再取最新）。
+        grace = setTimeout(finish, primaryDone ? 250 : 900);
       };
-      urls.forEach((u, idx) => updateFetch(u, 10000).catch(() => ({status: 0, body: ""}))
+      urls.forEach((u, idx) => updateFetch(u, 6000).catch(() => ({status: 0, body: ""}))
         .then(r => { settled++;
           if (idx === 0) primaryDone = true;
           const inf0 = r.status === 200 ? parseVersionJson(r.body) : null;
           const inf = inf0 && verifyUpdateMeta(inf0) ? inf0 : null;
+          if (idx === 0 && inf) lastPrimaryOk = true;
           out.push({r, inf, idx}); // 暫存驗章結果，選版不再重驗
-          if (inf && (inf.assetVersion > (curAsset || 0) || inf.versionCode > curCode)) {
+          if (idx === 0 && inf) finish(); // v221 主來源有效即用，不等鏡像
+          else if (inf && (inf.assetVersion > (curAsset || 0) || inf.versionCode > curCode)) {
             newerSeen = true;
             if (primaryDone) { clearTimeout(grace); grace = null; armGrace(); }
             else armGrace();
@@ -9022,7 +9026,7 @@ async function fetchVersionInfo(url, curCode, curAsset) {
             clearTimeout(grace); grace = null; armGrace();
           }
           if (settled >= urls.length) finish(); }));
-      setTimeout(finish, 10500);
+      setTimeout(finish, 6000); // v221 上限 6 秒，不拖 resume 提示
     });
     /* v193 舊殼（v0.3.2 前無原生驗章）選版共識：verifyUpdateMeta 只能
        驗格式，單一被竄改鏡像的偽造高版號會壓過正版。舊殼只接受
@@ -9063,7 +9067,12 @@ async function fetchVersionInfo(url, curCode, curAsset) {
       }
     }
   }
-  return {info: best, status: lastStatus};
+  // v221 主來源未成功且最佳版不比目前新＝不確定（可能只是鏡像落後），
+  // 呼叫端短時間自動補查，不把落後鏡像當已最新等 6 小時。
+  const primaryOk = lastPrimaryOk;
+  const inconclusive = !primaryOk && !(best &&
+    (best.assetVersion > (curAsset || 0) || best.versionCode > curCode));
+  return {info: best, status: lastStatus, inconclusive};
 }
 function verifyUpdateMeta(info) { // 選版前先驗 Ed25519，偽造高版號鏡像不得壓過正版
   if (!info) return false;
@@ -9320,7 +9329,7 @@ function autoUpdateOnVisible() {
   // 1.2 秒內只算一次——但第一個就立即檢查，不排隊等 1.6 秒。
   if (now - lastWakeCheckAt < 1200) return;
   lastWakeCheckAt = now;
-  if (checkUpdateBusy && now - checkUpdateBusySince < 100000) {
+  if (checkUpdateBusy && now - checkUpdateBusySince < 30000) {
     wakeQueued = true; // 進行中的檢查一結束立刻補查（finally 處理）
     recordAutoCheck("檢查中…");
     return;
@@ -9328,6 +9337,15 @@ function autoUpdateOnVisible() {
   checkUpdate(true, {wake: true});
 }
 window.__appWake = () => autoUpdateOnVisible();
+let wakeRetryTimer = null, wakeRetryCount = 0;
+function scheduleWakeRetry() { // v221 檢查失敗/鏡像落後不確定：20 秒後自動補查（最多 3 次、只在前景）
+  if (wakeRetryTimer || wakeRetryCount >= 3) return;
+  wakeRetryTimer = setTimeout(() => { wakeRetryTimer = null;
+    if (document.hidden || !autoUpdateOn()) return;
+    wakeRetryCount++; lastWakeCheckAt = 0; autoUpdateOnVisible(); }, 20000);
+}
+try { window.addEventListener("pageshow", () => autoUpdateOnVisible());
+  window.addEventListener("focus", () => autoUpdateOnVisible()); } catch(e) {}
 let checkUpdateBusy = false, checkUpdateBusySince = 0, checkUpdateGen = 0;
 let manualCheckQueued = false, lastCheckMsg = "";
 async function checkUpdate(auto, opts) {
@@ -9335,7 +9353,7 @@ async function checkUpdate(auto, opts) {
     if (!auto) { hideRescueBtn(); updateMsg("更新下載進行中，完成後再檢查。"); }
     return; // 更新進行中不重查、不清 pending
   }
-  if (checkUpdateBusy && Date.now() - checkUpdateBusySince < 100000) {
+  if (checkUpdateBusy && Date.now() - checkUpdateBusySince < 30000) {
     // v139：手動點按立即回饋，不再靜默擋掉；排隊等進行中的檢查
     // （多半是喚醒自動檢查）完成後把結果顯示出來，不重抓。
     if (!auto) { manualCheckQueued = true; setCheckBtn(true); hideRescueBtn();
@@ -9377,7 +9395,7 @@ async function checkUpdateInner(auto, opts) {
   const cur = installedVersion();
   const got = await fetchVersionInfo(url, cur.code, ASSET_VERSION);
   const info = got.info;
-  if (!info) { if (auto) recordAutoCheck("檢查失敗：" + updateErrText(got.status));
+  if (!info) { if (auto) { recordAutoCheck("檢查失敗：" + updateErrText(got.status)); scheduleWakeRetry(); }
     lastCheckMsg = "<span class=\"err\">檢查失敗：" + updateErrText(got.status) +
     "，已自動重試多次仍失敗，目前介面可正常使用，請稍後再點「檢查更新」</span>";
     if (!auto) { updateMsg(lastCheckMsg); showRescueBtn(); } return; }
@@ -9394,7 +9412,8 @@ async function checkUpdateInner(auto, opts) {
   const shellUpd = windowsShellUpdate(info); // v208 桌面殼新版（手機恆 null）
   pendingShell = shellUpd;
   if (!apkNew && !assetNew && !shellUpd) {
-    if (auto) recordAutoCheck("已是最新");
+    if (auto && got.inconclusive) { recordAutoCheck("來源同步中，稍後自動補查"); scheduleWakeRetry(); }
+    else if (auto) { recordAutoCheck("已是最新"); wakeRetryCount = 0; }
     setUpdateBadge(false); autoUpdateInfo = null;
     lastCheckMsg = "已是最新版本 v" + esc(cur.name) + "・介面資產 v" + ASSET_VERSION;
     hideRescueBtn(); // v194：已最新不是失敗，救援入口平常不顯示（v193 誤傷）
@@ -14976,7 +14995,8 @@ document.addEventListener("visibilitychange", () => {
     if (moversTimer) { clearTimeout(moversTimer); moversTimer = null; }
     if (instTimer) { clearTimeout(instTimer); instTimer = null; }
     if (marketTimer) { clearTimeout(marketTimer); marketTimer = null; } }
-  else { if (mbarVisible()) loadMbar(true);
+  else { autoUpdateOnVisible(); // v221 回前景先查更新，不排在行情載入後
+    if (mbarVisible()) loadMbar(true);
     if (customListVisible() && !S.customEdit) { loadCustomQuotes(true);
       if (!S.inst) loadInstitutional(true, true);
       else { const now = taipeiNow();
@@ -14987,7 +15007,6 @@ document.addEventListener("visibilitychange", () => {
     if (moversVisible()) loadMovers(true);
     if (instVisible()) instAutoCheck();
     if (marketVisible()) (S.mkt.subTab === "us" ? loadMktUs(false) : loadMarket(false));
-    autoUpdateOnVisible();
     if (S.tab === "settings" && !S.stock && !S.intlStock) render(); // 回前景刷新 PiP 權限狀態
     if (S.intlStock && S.intlPeriod === "分時") loadIntlStockData();
     else if (S.stock && S.period === "分時" && isTradingHours()) loadStockData();
