@@ -1061,12 +1061,20 @@ function motionCard() {
   "</div></div>";
 }
 let _pgDir = 0, _chartDir = 0; // 待播過場方向：+1 往右頁（由右滑入）、-1 往左頁
-function queuePageAnim(dir) { _pgDir = motionOn() ? (dir > 0 ? 1 : -1) : 0; }
-function queueChartAnim(dir) { _chartDir = motionOn() ? (dir > 0 ? 1 : -1) : 0; }
-function chartAnimClass() { const d = _chartDir; _chartDir = 0;
+/* v235 使用游標時暫停換頁/切圖過場：任一游標（內層分時/K線/外層大盤）
+   觸摸拖動或顯示中，queue/apply 一律不播，跟手拖曳在 touchmove 即取消，
+   避免長按進游標後分時圖被換頁手勢左右拖跑。 */
+function cursorGestureActive() {
+  if (window._mktCursorActive || window._cursorTouchActive) return true;
+  try { return S.cursorMin != null || S.cursorK != null || S.mktCursorMin != null; }
+  catch(e) { return false; }
+}
+function queuePageAnim(dir) { _pgDir = motionOn() && !cursorGestureActive() ? (dir > 0 ? 1 : -1) : 0; }
+function queueChartAnim(dir) { _chartDir = motionOn() && !cursorGestureActive() ? (dir > 0 ? 1 : -1) : 0; }
+function chartAnimClass() { const d = cursorGestureActive() ? 0 : _chartDir; _chartDir = 0;
   return d > 0 ? " chart-swap-r" : d < 0 ? " chart-swap-l" : ""; }
 function applyPageAnim(app) {
-  const d = _pgDir; _pgDir = 0;
+  const d = cursorGestureActive() ? 0 : _pgDir; _pgDir = 0;
   if (!app || !app.classList) return;
   app.classList.remove("pg-in-r", "pg-in-l");
   if (!d) return;
@@ -2329,6 +2337,15 @@ function axisTickLabel(axis, m) {
   return axis.hourly ? String(Math.floor(c / 60)) :
     axis.span > 780 ? pad(Math.floor(c / 60)) + ":00" : pad(Math.floor(c / 60));
 }
+/* v235 游標時間標籤：外層大盤 points 無 t 欄位（只有 min），舊版框內
+   「時：」後空白。缺 t 時依軸 startClock+min 推 HH:MM（跨午夜取模），
+   全部游標處共用，不再顯示空時間。 */
+function pointTimeLabel(p, axis) {
+  if (p && p.t) return p.t;
+  const start = axis && axis.startClock != null ? axis.startClock : 540;
+  const c = ((start + (p && p.min || 0)) % 1440 + 1440) % 1440;
+  return pad(Math.floor(c / 60)) + ":" + pad(c % 60);
+}
 function gridTime(ctx, w, h, axis, topY, plotR) {
   axis = axis || TW_AXIS;
   const right = plotR == null ? w - 4 : plotR;
@@ -2827,7 +2844,7 @@ function updateFlowTitles() {
     const chg = ref ? p.close - ref : 0, pct = ref ? chg / ref * 100 : 0;
     const ext = dayExtremes(S.intraday.points);
     const lim = limitPrices(ref, S.stock && S.stock.etf);
-    ro.innerHTML = "<b>" + p.t + "</b> 價 <b>" + fmtPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
+    ro.innerHTML = "<b>" + pointTimeLabel(p, TW_AXIS) + "</b> 價 <b>" + fmtPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
       (chg >= 0 ? "▲" : "▼") + fmtPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span> 均 " +
       fmtPrice(p.vwap) + " 量 " + fmt(p.vol) + "張" +
       (ext.hi ? "　高 <span style=\"color:var(--tx)\">" + fmtPrice(ext.hi.price) + "</span> 低 <span style=\"color:var(--tx)\">" +
@@ -2893,7 +2910,7 @@ function updateCursorTip() {
   const unitTxt = S.unit === "amt" ? "億" : "張";
   const bv = flowVal(p, "big"), rv = flowVal(p, "retail");
   tip.innerHTML =
-    "時：" + esc(S.intraday.date || "") + " " + p.t + "<br>" +
+    "時：" + esc(S.intraday.date || "") + " " + pointTimeLabel(p, TW_AXIS) + "<br>" +
     "價：" + fmtPrice(p.close) + "　均：" + fmtPrice(p.vwap) + "<br>" +
     "量：" + fmt(p.vol) + "張　<span class=\"" + cls(chg) + "\">" +
     (chg >= 0 ? "▲" : "▼") + fmtPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span><br>" +
@@ -2958,6 +2975,7 @@ function bindCursor(cv) {
     if (e.touches.length !== 1) { touch = null; return; }
     const t = e.touches[0];
     touch = {x0: t.clientX, y0: t.clientY, mode: null, prev: S.cursorMin};
+    window._cursorTouchActive = true; cancelSwipeDrag(); // v235 游標中暫停換頁過場
     move(e); // 先顯示游標（tap 即見）；確定垂直捲動時還原
   }, {passive: true});
   cv.addEventListener("touchmove", e => {
@@ -2965,17 +2983,17 @@ function bindCursor(cv) {
     const t = e.touches[0];
     if (!touch.mode) {
       touch.mode = touchDir(t.clientX - touch.x0, t.clientY - touch.y0);
-      if (touch.mode === "scroll") { S.cursorMin = touch.prev; redraw(); return; } // 交給瀏覽器捲頁（pan-y）
+      if (touch.mode === "scroll") { S.cursorMin = touch.prev; window._cursorTouchActive = false; redraw(); return; } // 交給瀏覽器捲頁（pan-y）
       if (!touch.mode) return;
     }
     if (touch.mode === "cursor") { e.preventDefault(); move(e); }
   }, {passive: false});
-  const endTouch = () => { touch = null; scheduleCursorHide(); };
+  const endTouch = () => { touch = null; window._cursorTouchActive = false; scheduleCursorHide(); };
   cv.addEventListener("touchend", endTouch, {passive: true});
   cv.addEventListener("touchcancel", endTouch, {passive: true}); // 捲頁接管時觸發
-  cv.addEventListener("mousedown", move);
+  cv.addEventListener("mousedown", e => { window._cursorTouchActive = true; cancelSwipeDrag(); move(e); });
   cv.addEventListener("mousemove", e => { if (e.buttons) move(e); });
-  cv.addEventListener("mouseup", scheduleCursorHide);
+  cv.addEventListener("mouseup", () => { window._cursorTouchActive = false; scheduleCursorHide(); });
 }
 
 /* v233 外層大盤分時游標：長按 160ms 啟動後拖動（快速左右滑仍切圖卡、
@@ -3020,7 +3038,7 @@ function bindMktCursor(cv, key, bundle, axis, fmtP, redraw) {
     const q = e.touches[0];
     t = {x0: q.clientX, y0: q.clientY, active: false,
       timer: setTimeout(() => { if (!t) return; t.active = true;
-        window._mktCursorActive = true; show(q.clientX); }, 160)};
+        window._mktCursorActive = true; cancelSwipeDrag(); show(q.clientX); }, 160)};
   }, {passive: true});
   cv.addEventListener("touchmove", e => {
     if (!t || e.touches.length !== 1) return;
@@ -3042,7 +3060,7 @@ function bindMktCursor(cv, key, bundle, axis, fmtP, redraw) {
   cv.addEventListener("mousemove", e => {
     if (!mouse || !e.buttons) return;
     if (Math.abs(e.clientX - mouse.x0) > 4) mouse.moved = true;
-    if (mouse.moved) { window._mktCursorActive = true; show(e.clientX); }
+    if (mouse.moved) { window._mktCursorActive = true; cancelSwipeDrag(); show(e.clientX); }
   });
   cv.addEventListener("mouseup", () => {
     if (mouse && mouse.moved) { _swipeClickUntil = Date.now() + 400; scheduleFade(); }
@@ -3061,9 +3079,9 @@ function mktCursorHtml(key, bundle, axis, fmtP) {
   const tipStyle = cursorTipStyle(frac, intradayCursorYFrac(bundle, q), 52);
   const chgHtml = "<span class=\"" + cls(chg) + "\">" + (chg >= 0 ? "▲" : "▼") +
     esc(fmtP(Math.abs(chg))) + " (" + pct.toFixed(2) + "%)</span>";
-  const tipHtml = "時：" + esc(q.t || "") + "<br>價：" + esc(fmtP(q.close)) +
+  const tipHtml = "時：" + esc(pointTimeLabel(q, axis)) + "<br>價：" + esc(fmtP(q.close)) +
     "　均：" + esc(fmtP(q.vwap)) + "<br>量：" + esc(fmt(q.vol || 0)) + "　" + chgHtml;
-  const txt = (q.t || "") + " 價 " + fmtP(q.close) + " " +
+  const txt = pointTimeLabel(q, axis) + " 價 " + fmtP(q.close) + " " +
     (chg >= 0 ? "▲" : "▼") + fmtP(Math.abs(chg)) + " (" + pct.toFixed(2) + "%) 均 " +
     fmtP(q.vwap) + " 量 " + fmt(q.vol || 0);
   return {tip: "<div class=\"mkt-cursor-tip\" style=\"" + tipStyle + "opacity:" +
@@ -3470,7 +3488,7 @@ function bindKCursor(cv) {
     const i = view.start + Math.floor((clientX - rect.left - AXIS_W) / step);
     return Math.max(0, Math.min(S.kdata.length - 1, i));
   };
-  const cursorTo = clientX => { if (S.kdata) { cancelCursorHide(); S.cursorK = idxAtX(clientX); drawK(); } };
+  const cursorTo = clientX => { if (S.kdata) { cancelCursorHide(); window._cursorTouchActive = true; cancelSwipeDrag(); S.cursorK = idxAtX(clientX); drawK(); } };
   let pinch = null, lastTap = 0, lastTapX = 0, touch = null;
   cv.addEventListener("touchstart", e => {
     cancelCursorHide(); // 觸摸中不消失（含 pinch/雙擊）
@@ -3509,18 +3527,18 @@ function bindKCursor(cv) {
       const t = e.touches[0];
       if (!touch.mode) {
         touch.mode = touchDir(t.clientX - touch.x0, t.clientY - touch.y0);
-        if (touch.mode === "scroll") { S.cursorK = touch.prev; drawK(); return; } // 放行捲頁
+        if (touch.mode === "scroll") { S.cursorK = touch.prev; window._cursorTouchActive = false; drawK(); return; } // 放行捲頁
         if (!touch.mode) return;
       }
       if (touch.mode === "cursor") { e.preventDefault(); cursorTo(t.clientX); }
     }
   }, {passive: false});
-  const endTouch = e => { if (e.touches.length < 2) pinch = null; if (!e.touches.length) { touch = null; scheduleCursorHide(); } };
+  const endTouch = e => { if (e.touches.length < 2) pinch = null; if (!e.touches.length) { touch = null; window._cursorTouchActive = false; scheduleCursorHide(); } };
   cv.addEventListener("touchend", endTouch);
   cv.addEventListener("touchcancel", endTouch);
   cv.addEventListener("mousedown", e => cursorTo(e.clientX));
   cv.addEventListener("mousemove", e => { if (e.buttons) cursorTo(e.clientX); });
-  cv.addEventListener("mouseup", scheduleCursorHide);
+  cv.addEventListener("mouseup", () => { window._cursorTouchActive = false; scheduleCursorHide(); });
   cv.addEventListener("wheel", e => {
     if (!S.kdata) return;
     e.preventDefault();
@@ -4697,7 +4715,7 @@ function updateIntlReadout() {
   const ref = b.refPrice;
   const chg = ref ? p.close - ref : 0, pct = ref ? chg / ref * 100 : 0;
   const ext = dayExtremes(b.points);
-  ro.innerHTML = "<b>" + p.t + "</b> 價 <b>" + fmtIntlPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
+  ro.innerHTML = "<b>" + pointTimeLabel(p, b.axis) + "</b> 價 <b>" + fmtIntlPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
     (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span> 均 " +
     fmtIntlPrice(p.vwap) + " 量 " + fmt(p.vol) +
     (ext.hi ? "　高 <span style=\"color:var(--tx)\">" + fmtIntlPrice(ext.hi.price) +
@@ -4710,7 +4728,7 @@ function updateIntlCursorTip(tip) {
   const ref = b.refPrice;
   const chg = ref ? p.close - ref : 0, pct = ref ? chg / ref * 100 : 0;
   tip.innerHTML =
-    "時：" + esc(b.date || "") + " " + p.t + "<br>" +
+    "時：" + esc(b.date || "") + " " + pointTimeLabel(p, b.axis) + "<br>" +
     "價：" + fmtIntlPrice(p.close) + "　均：" + fmtIntlPrice(p.vwap) + "<br>" +
     "量：" + fmt(p.vol) + "　<span class=\"" + cls(chg) + "\">" +
     (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span>";
@@ -9513,7 +9531,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 234; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 235; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -15612,6 +15630,17 @@ document.querySelectorAll("#tabbar button").forEach(b => b.onclick = () => goTab
    （個股 canvas）、輸入框、按鈕、橫捲區與上浮 bar，避免誤觸；
    圖卡滑動後抑制隨後的 click（不誤開指數詳情）。 */
 let _swipe = null, _swipeClickUntil = 0;
+/* v235 游標啟動即取消進行中的跟手拖曳並還原圖/頁位置（長按進外層
+   游標時 _swipe 已建立，舊版只在 touchstart 查 _mktCursorActive，
+   之後拖動仍把分時圖左右拖跑）。 */
+function cancelSwipeDrag() {
+  const sw = _swipe; _swipe = null; window._pgDragging = false;
+  _pgDir = 0; _chartDir = 0;
+  if (sw && sw.el) { sw.el.style.transition = ""; sw.el.style.transform = ""; sw.el.style.opacity = ""; }
+  const app = document.getElementById("app");
+  if (app && app.classList) { app.classList.remove("pg-drag", "pg-settle", "pg-in-r", "pg-in-l");
+    if (app.style && app.style.removeProperty) app.style.removeProperty("--pgdx"); }
+}
 function swipePage(dir) { // dir +1 下一分頁（左滑）、-1 上一分頁（右滑）
   if (S.stock || S.intlStock) return false;
   if (S.tab === "market") {
@@ -15632,7 +15661,7 @@ document.addEventListener("touchstart", e => {
   _swipe = null;
   if (!e.touches || e.touches.length !== 1) return;
   const t = e.touches[0], el = e.target;
-  if (window._mktCursorActive) return; // v233 外層游標拖動中不切圖卡
+  if (cursorGestureActive()) return; // v235 任一游標使用中不啟動換頁/切圖手勢
   const inChart = !!(el.closest && el.closest(".mkt-chart-wrap")) && marketVisible();
   if (!inChart && el.closest && el.closest(
       "canvas,input,textarea,select,button,a,nav,header,#mbar,.periods,.chips,.dtable,.pv2-wrap,.tick-wrap,.theme-grid,.upd-mask,.upd-toast"))
@@ -15641,6 +15670,7 @@ document.addEventListener("touchstart", e => {
     el: inChart && el.closest ? el.closest(".mkt-chart-wrap") : null, moved: false};
 }, {passive: true});
 document.addEventListener("touchmove", e => { // v231 跟手拖動：分時只動圖、分頁只動內容
+  if (cursorGestureActive()) { cancelSwipeDrag(); return; } // v235 游標中暫停過場拖曳
   const sw = _swipe;
   if (!sw || !motionOn() || !e.touches || e.touches.length !== 1) return;
   const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
@@ -15658,6 +15688,7 @@ document.addEventListener("touchmove", e => { // v231 跟手拖動：分時只�
   }
 }, {passive: true});
 document.addEventListener("touchend", e => {
+  if (cursorGestureActive()) { cancelSwipeDrag(); return; } // v235 游標放手不觸發切頁/切圖
   const sw = _swipe; _swipe = null;
   if (!sw || !e.changedTouches || !e.changedTouches.length) return;
   const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
