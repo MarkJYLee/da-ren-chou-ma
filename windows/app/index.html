@@ -2388,6 +2388,32 @@ function pointTimeLabel(p, axis) {
   const c = ((start + (p && p.min || 0)) % 1440 + 1440) % 1440;
   return pad(Math.floor(c / 60)) + ":" + pad(c % 60);
 }
+/* v239 量單位全檢查：台股指數（加權/櫃買/電子/金融）量=成交金額億
+   （富果指數 candle volume 為金額元、quote.total.tradeValue 為金額元，
+   v238 誤用 tradeVolume 張數換算億股，櫃買 14.9億 vs 券商總量1408億）；
+   期貨=口；國際指數/個股=股；台股個股=張。 */
+function pointVolLabel(vol, ctx) {
+  if (vol == null || isNaN(vol)) return "--";
+  const id = ctx && (ctx.mktId || ctx.key || "");
+  if (["taiex","otc","elec","fin","tw:taiex","tw:otc"].includes(id) ||
+      (ctx && ctx.volUnit === "億"))
+    return (Math.round(vol * 10) / 10).toLocaleString("en-US") + "億";
+  if (["txf","txfnight","twn","twnnight"].includes(id) || (ctx && ctx.futures) ||
+      (ctx && ctx.volUnit === "口")) return fmt(Math.round(vol)) + "口";
+  if (ctx && ctx.crypto) return fmtVolAxis(vol);
+  return fmtVolAxis(vol) + "股";
+}
+function indexAmountYi(quote, points) { // 富果指數成交金額（億元）：tradeValue 元優先，分時金額加總備援
+  const tv = quote && quote.total && quote.total.tradeValue;
+  if (tv != null && isFinite(tv) && tv > 0) return tv / 1e8;
+  const sum = (points || []).reduce((a, p) => a + (p.vol || 0), 0);
+  return sum > 0 ? sum / 1e8 : null;
+}
+function indexPointsVolYi(points) { // 指數分時量金額元→億（舊快取已是億則不重複除）
+  const mx = Math.max(0, ...(points || []).map(p => p.vol || 0));
+  if (mx > 1e7) (points || []).forEach(p => { p.vol = (p.vol || 0) / 1e8; });
+  return points;
+}
 function gridTime(ctx, w, h, axis, topY, plotR) {
   axis = axis || TW_AXIS;
   const right = plotR == null ? w - 4 : plotR;
@@ -3128,10 +3154,10 @@ function mktCursorHtml(key, bundle, axis, fmtP) {
   const chgHtml = "<span class=\"" + cls(chg) + "\">" + (chg >= 0 ? "▲" : "▼") +
     esc(fmtP(Math.abs(chg))) + " (" + pct.toFixed(2) + "%)</span>";
   const tipHtml = "時：" + esc(pointTimeLabel(q, axis)) + "<br>價：" + esc(fmtP(q.close)) +
-    "　均：" + esc(fmtP(q.vwap)) + "<br>量：" + esc(fmt(q.vol || 0)) + "　" + chgHtml;
+    "　均：" + esc(fmtP(q.vwap)) + "<br>量：" + esc(pointVolLabel(q.vol || 0, {key, futures: bundle.futures, crypto: bundle.crypto, volUnit: bundle.volUnit})) + "　" + chgHtml;
   const txt = pointTimeLabel(q, axis) + " 價 " + fmtP(q.close) + " " +
     (chg >= 0 ? "▲" : "▼") + fmtP(Math.abs(chg)) + " (" + pct.toFixed(2) + "%) 均 " +
-    fmtP(q.vwap) + " 量 " + fmt(q.vol || 0);
+    fmtP(q.vwap) + " 量 " + pointVolLabel(q.vol || 0, {key, futures: bundle.futures, crypto: bundle.crypto, volUnit: bundle.volUnit});
   return {tip: "<div class=\"mkt-cursor-tip\" style=\"" + tipStyle + "opacity:" +
       S.mktCursorAlpha + "\">" + tipHtml + "</div>",
     readout: "<div class=\"readout\">" + esc(txt) + "</div>"};
@@ -3452,6 +3478,15 @@ function drawInd(mkt) { mkt = mkt === undefined ? curMkt() : mkt;
     ctx.setLineDash([]);
   }
 }
+function kVolLabel(b) { // v239 K量單位：加權/櫃買官方張、電子/金融富果金額億、期貨口、國際股
+  if (!b || b.v == null) return "--";
+  const id = S.intlStock && S.intlStock.mktId;
+  if ((id === "taiex" || id === "otc") && /分$/.test(S.intlPeriod || "")) return (Math.round(b.v * 10) / 10).toLocaleString("en-US") + "億"; // 分K由分時金額聚合
+  if (id === "elec" || id === "fin") return (b.v > 1e7 ? Math.round(b.v / 1e8) : Math.round(b.v * 10) / 10).toLocaleString("en-US") + "億";
+  if (["txf","txfnight","twn","twnnight"].includes(id)) return fmt(Math.round(b.v)) + "口";
+  if (id) return fmt(Math.round(b.v)) + "張";
+  return fmtVolAxis(b.v) + "股";
+}
 function drawK() {
   const cv = $("#cvPrice"); if (!cv || !S.kdata || !S.kdata.length) return;
   const {ctx, w, h} = setupCanvas(cv, PRICE_CHART_H);
@@ -3521,7 +3556,7 @@ function drawK() {
   const b = bars[S.cursorK != null ? S.cursorK : bars.length - 1];
   const ro = $("#priceReadout");
   if (ro && b) setHtmlIfChanged(ro, "<b>" + b.label + "</b> 開 " + fmtP(b.o) + " 高 " + fmtP(b.h) +
-    " 低 " + fmtP(b.l) + " 收 <b>" + fmtP(b.c) + "</b> 量 " + (b.v == null ? "--" : fmt(b.v) + (S.intlStock && !S.intlStock.mktId ? "" : "張")) +
+     " 低 " + fmtP(b.l) + " 收 <b>" + fmtP(b.c) + "</b> 量 " + kVolLabel(b) +
     (view.count < bars.length ? "　<span style=\"color:var(--mut)\">顯示 " + view.count + "/" + bars.length + " 根・雙擊重置</span>" : "") +
     (ind ? "　布林 上 " + fmtP(ind.boll.up[S.cursorK != null ? S.cursorK : bars.length - 1]) +
       " 中 " + fmtP(ind.boll.mid[S.cursorK != null ? S.cursorK : bars.length - 1]) +
@@ -4771,7 +4806,7 @@ function updateIntlReadout() {
   const ext = ptsStats(b.points, ref).ext; // v237
   setHtmlIfChanged(ro, "<b>" + pointTimeLabel(p, b.axis) + "</b> 價 <b>" + fmtIntlPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
     (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span> 均 " +
-    fmtIntlPrice(p.vwap) + " 量 " + fmt(p.vol) +
+    fmtIntlPrice(p.vwap) + " 量 " + pointVolLabel(p.vol, {mktId: S.intlStock && S.intlStock.mktId, futures: b.futures, crypto: b.crypto, volUnit: b.volUnit}) +
     (ext.hi ? "　高 <span style=\"color:var(--tx)\">" + fmtIntlPrice(ext.hi.price) +
       "</span> 低 <span style=\"color:var(--tx)\">" + fmtIntlPrice(ext.lo.price) + "</span>" : ""));
 }
@@ -4784,7 +4819,7 @@ function updateIntlCursorTip(tip) {
   setHtmlIfChanged(tip,
     "時：" + esc(b.date || "") + " " + pointTimeLabel(p, b.axis) + "<br>" +
     "價：" + fmtIntlPrice(p.close) + "　均：" + fmtIntlPrice(p.vwap) + "<br>" +
-    "量：" + fmt(p.vol) + "　<span class=\"" + cls(chg) + "\">" +
+    "量：" + pointVolLabel(p.vol, {mktId: S.intlStock && S.intlStock.mktId, futures: b.futures, crypto: b.crypto, volUnit: b.volUnit}) + "　<span class=\"" + cls(chg) + "\">" +
     (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span>");
   tip.style.display = "block"; tip.style.opacity = String(S.cursorAlpha);
   placeTip(tip, b.axis.span ? p.min / b.axis.span : 0, intradayCursorYFrac(b, p)); // v234 四象限
@@ -4797,16 +4832,15 @@ function renderIntlStock() {
   h += "<div id=\"intlStockBody\"></div>";
   return h;
 }
-function detailTotalVolumeLabel(d) { // v238 總量單位：指數億、期貨口，不假造
+function detailTotalVolumeLabel(d) { // v239 總量單位：台股指數成交金額億、期貨口、國際股，不假造
   const st = S.intlStock, v = d && d.totalVolume;
   if (v == null || !isFinite(v) || v <= 0) return "--";
   const futIds = ["txf", "txfnight", "twn", "twnnight"];
   if (st && futIds.includes(st.mktId)) return fmt(Math.round(v)) + "口"; // 台指/富台期貨
   if (d.futures) return fmt(Math.round(v)) + "口"; // 美期等國際期貨
-  if (st && st.mktId === "taiex") return fmt(Math.round(v)) + "億"; // 成交金額（億元）
-  if (st && ["otc", "elec", "fin"].includes(st.mktId))
-    return (v / 100000).toFixed(1) + "億"; // 富果張數→億股（1億股=10萬張）
-  if (st && /^\^/.test(st.sym || "")) return (v / 1e8).toFixed(1) + "億"; // 國際指數股數→億股
+  if (st && ["taiex", "otc", "elec", "fin"].includes(st.mktId))
+    return fmt(Math.round(v)) + "億"; // v239 成交金額（億元），非張數換算
+  if (st && /^\^/.test(st.sym || "")) return (v / 1e8).toFixed(1) + "億股"; // 國際指數股數
   if (d.crypto || (d.currency && d.currency !== "點")) return fmt(Math.round(v));
   return fmtVolAxis(v) + "股"; // 國際個股 Yahoo 股數
 }
@@ -7693,7 +7727,9 @@ function mktIdxBundle(id, d) { // mbar 資料 → 國際個股頁分時 bundle
     const clock = ((axis.startClock + p.min) % 1440 + 1440) % 1440;
     return Object.assign({}, p, {t: pad(Math.floor(clock / 60)) + ":" + pad(clock % 60)});
   });
+  if (["otc", "elec", "fin"].includes(id)) indexPointsVolYi(points); // 舊快取金額元→億
   return {source: "mkt-idx", mktId: id, points, axis,
+    volUnit: ["taiex","otc","elec","fin"].includes(id) ? "億" : "口",
     date: mbarNormDate(d.pointsDate || d.sessionDate || d.date || "") || d.label || "",
     refPrice: d.refPrice != null ? d.refPrice : d.ref,
     closePrice: d.price,
@@ -7745,9 +7781,9 @@ async function loadMktSubIdxIntraday(id) {
     const price = quote.closePrice != null ? quote.closePrice : quote.lastPrice;
     if (points.length && price != null && pointsDate &&
         pointsDate === mbarNormDate(quote.date || pointsDate)) {
+      const amtYi = indexAmountYi(quote, points); indexPointsVolYi(points);
       const d = {points, pointsDate, ref: quote.previousClose,
-        totalVolume: quote.total && quote.total.tradeVolume != null ?
-          quote.total.tradeVolume : null,
+        totalVolume: amtYi, volUnit: "億", // v239 電子/金融成交金額億
         refPrice: quote.previousClose, price, date: quote.date || pointsDate,
         src: "富果即時・" + sym + "・" + (quote.date || pointsDate) +
           (quote._cacheStale ? "・本機快取 " + fugleCacheClock(quote._cacheTs) + "（429）" : "")};
@@ -9603,7 +9639,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 238; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 239; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -12974,7 +13010,7 @@ async function loadMbarTaiex() {
   // 成交金額量柱/右側只用與分時同日期的金額資料，不混日
   const amtSameDay = amt && mbarNormDate(amt.date) === d.pointsDate;
   if (amtSameDay) d.points.forEach(p => { p.vol = Math.round(amt.perMin[p.min] || 0); });
-  d.totalVolume = amtSameDay ? amt.total : null; // v238 億（成交金額）；金額非同日不以張數冒充億
+  d.totalVolume = amtSameDay ? amt.total : null; d.volUnit = "億"; // 成交金額億；非同日不以張數冒充
   d.extra = mbarAmountExtra(amtSameDay ? amt : null, prevAmt);
   d.src = (d.fugleSym ? "富果即時・加權指數 " + d.fugleSym +
       (d.cachedAt ? "・本機快取 " + fugleCacheClock(d.cachedAt) + "（429）" : "")
@@ -13381,15 +13417,14 @@ async function loadMbarOtc() {
           : (points.length ? Math.max(...points.map(p => p.hi != null ? p.hi : p.close)) : null), 2)],
         ["最低", mbarFmt(quote.lowPrice != null ? quote.lowPrice
           : (points.length ? Math.min(...points.map(p => p.lo != null ? p.lo : p.close)) : null), 2)],
-        ["總量", quote.total && quote.total.tradeVolume != null ?
-          (quote.total.tradeVolume / 100000).toFixed(1) + "億" : "--"]], // v238 張→億股
-      totalVolume: quote.total && quote.total.tradeVolume != null ?
-        quote.total.tradeVolume : null,
+        ["總量", indexAmountYi(quote, points) != null ?
+          fmt(Math.round(indexAmountYi(quote, points))) + "億" : "--"]], // v239 成交金額億
+      totalVolume: indexAmountYi(quote, points), volUnit: "億",
       src: "富果即時・櫃買指數 " + sym + "・" + (quote.date || pointsDate) +
         (quote._cacheStale ? "・本機快取 " + fugleCacheClock(quote._cacheTs) + "（429）" : "")};
     // 分時與報價同日期才採用（舊日分時丟棄、走 MIS 即時值）
     if (fd.points.length && fd.price != null && pointsDate &&
-        pointsDate === mbarNormDate(fd.date)) { mbarReconcilePrice(fd); mbarIdxCacheSave("otc", fd); return fd; }
+        pointsDate === mbarNormDate(fd.date)) { indexPointsVolYi(fd.points); mbarReconcilePrice(fd); mbarIdxCacheSave("otc", fd); return fd; }
   } catch(e) { /* 富果失敗/429：走備援，不重試 */ } }
   try { const mis = await loadMbarMis("o00");
     if (mis) { const c = mbarIdxCacheLoad("otc", mis);
