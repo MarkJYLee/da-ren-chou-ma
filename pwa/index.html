@@ -207,6 +207,7 @@ canvas{width:100%;display:block;touch-action:pan-y} /* 垂直滑動放行捲頁�
 .big-price{font-size:calc(34px*var(--fs));font-weight:800}
 .detail-chg{font-size:calc(21px*var(--fs));font-weight:800;white-space:nowrap}
 .detail-vol{color:var(--mut);font-size:calc(17px*var(--fs));font-weight:700;white-space:nowrap}
+.detail-vol-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px;white-space:nowrap}
 .readout{font-size:calc(12.5px*var(--fs));color:var(--mut);min-height:18px;font-variant-numeric:tabular-nums;padding:3px 2px}
 .readout b{color:var(--tx)}
 .panel-title{font-size:calc(14px*var(--fs));padding:4px 2px 1px}
@@ -2409,6 +2410,45 @@ function queueCursorRedraw(fn) {
     if (f) f();
   });
 }
+
+/* v237 個股游標絲滑：分時統計（軸範圍/極值/量/大戶散戶範圍/checksum）
+   依 points 陣列快取，游標拖動每幀不再全掃 points；尾根變動以
+   長度+尾點簽名失效重算。DOM 內容沒變不重寫 innerHTML（避免重排）。 */
+const _ptsStatsCache = new WeakMap();
+function ptsStats(pts, ref) {
+  const z = pts[pts.length - 1] || {};
+  const sig = pts.length + "|" + z.min + "|" + z.close + "|" + z.vwap + "|" +
+    z.vol + "|" + z.hi + "|" + z.lo + "|" + z.big + "|" + z.retail;
+  let st = _ptsStatsCache.get(pts);
+  if (st && st.sig === sig && st.ref === ref) return st;
+  let lo = Infinity, hi = -Infinity, vmax = 0, sum = 0;
+  let eHi = null, eLo = null;
+  const flow = {big:{lo:0,hi:0,bb:0}, retail:{lo:0,hi:0,bb:0},
+    bigAmt:{lo:0,hi:0,bb:0}, retailAmt:{lo:0,hi:0,bb:0}};
+  for (const q of pts) {
+    lo = Math.min(lo, q.close, q.vwap, q.lo != null ? q.lo : q.close);
+    hi = Math.max(hi, q.close, q.vwap, q.hi != null ? q.hi : q.close);
+    vmax = Math.max(vmax, q.vol || 0);
+    sum += q.close * 1000 + (q.vol || 0);
+    const qh = q.hi != null ? q.hi : q.close, ql = q.lo != null ? q.lo : q.close;
+    if (qh != null && (!eHi || qh > eHi.price)) eHi = {price: qh, min: q.min};
+    if (ql != null && (!eLo || ql < eLo.price)) eLo = {price: ql, min: q.min};
+    for (const [k, v, bb] of [["big", q.big, q.bigBuy], ["retail", q.retail, 0],
+        ["bigAmt", (q.bigAmt || 0) / 1e8, (q.bigBuyAmt || 0) / 1e8],
+        ["retailAmt", (q.retailAmt || 0) / 1e8, 0]]) {
+      if (v == null) continue;
+      flow[k].lo = Math.min(flow[k].lo, v); flow[k].hi = Math.max(flow[k].hi, v);
+      flow[k].bb = Math.max(flow[k].bb, bb || 0);
+    }
+  }
+  if (ref) { lo = Math.min(lo, ref); hi = Math.max(hi, ref); }
+  st = {sig, ref, lo, hi, vmax, sum: Math.round(sum), ext: {hi: eHi, lo: eLo}, flow};
+  _ptsStatsCache.set(pts, st);
+  return st;
+}
+function setHtmlIfChanged(el, html) {
+  if (el && el._lastHtml !== html) { el._lastHtml = html; el.innerHTML = html; }
+}
 const AXIS_W = 46;
 const PRICE_CHART_H = 260; // 分時圖與K線圖同高（上浮bar小圖另傳高度）
 /* 分時軸：台股固定 09:00 起 270 分；國際標的傳 axis {startClock(當地分鐘), span}
@@ -2634,9 +2674,8 @@ function fmtChartAxisPrice(fmtP, v) {
    只 blit 本體＋畫十字線；數據/尺寸/主題變才重畫本體。 */
 function chartBaseKey(cv, pts, ref, axis, w, h, extra) {
   const a = pts[0], z = pts[pts.length - 1];
-  let sum = 0; pts.forEach(q => { sum += q.close * 1000 + (q.vol || 0); });
   return [cv.id, w, h, window.devicePixelRatio || 1, pts.length, a.min, a.close,
-    z.min, z.close, z.vol, Math.round(sum), ref, axis.span, axis.startClock || 0,
+    z.min, z.close, z.vol, ptsStats(pts, ref).sum, ref, axis.span, axis.startClock || 0,
     axis.rightLabels ? 1 : 0, axis.volH || 40, extra || "",
     TH.bg, TH.tx, TH.grid, TH.card, upCol(curMkt()), dnCol(curMkt()),
     S.stock ? S.stock.code : "", S.intlStock ? S.intlStock.sym : ""].join("|");
@@ -2663,10 +2702,7 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
   const _bk = chartBaseKey(cv, pts, ref, axis, w, h, (showLimits ? "L" : "") + (bundle.limitUp || "") + (bundle.limitDn || ""));
   if (cv._baseCache && cv._baseCache.key === _bk) {
     ctx.drawImage(cv._baseCache.canvas, 0, 0, w, h); // 只 blit 本體
-    let lo2 = Infinity, hi2 = -Infinity;
-    pts.forEach(q => { lo2 = Math.min(lo2, q.close, q.vwap, q.lo != null ? q.lo : q.close);
-      hi2 = Math.max(hi2, q.close, q.vwap, q.hi != null ? q.hi : q.close); });
-    if (ref) { lo2 = Math.min(lo2, ref); hi2 = Math.max(hi2, ref); }
+    const _st2 = ptsStats(pts, ref); let lo2 = _st2.lo, hi2 = _st2.hi; // v237 快取統計
     const ax2 = intradayAxisRange(hi2, lo2, ref); hi2 = ax2.hi; lo2 = ax2.lo;
     const ph2 = h - 16 - (axis.volH || 40) - 4;
     const y2 = v => 6 + ph2 * (1 - (v - lo2) / (hi2 - lo2));
@@ -2675,18 +2711,13 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
       const cp = pointAtCursor(bundle);
       cursorCross(ctx, w, h, cp ? y2(cp.close) : null, span, cp ? cp.min : null, plotR2);
     } else if (typeof noCursor === "object" && noCursor.min != null) {
-      const sm = snapCursorMin(pts, noCursor.min), cp = pts.find(q => q.min === sm);
+      const cp = pointAtMin(pts, snapCursorMin(pts, noCursor.min));
       if (cp) cursorCross(ctx, w, h, y2(cp.close), span, cp.min, plotR2, noCursor.alpha);
     }
     return;
   }
-  let lo = Infinity, hi = -Infinity, vmax = 0;
-  pts.forEach(p => {
-    lo = Math.min(lo, p.close, p.vwap, p.lo != null ? p.lo : p.close);
-    hi = Math.max(hi, p.close, p.vwap, p.hi != null ? p.hi : p.close);
-    vmax = Math.max(vmax, p.vol);
-  });
-  if (ref) { lo = Math.min(lo, ref); hi = Math.max(hi, ref); }
+  const _st = ptsStats(pts, ref);
+  let lo = _st.lo, hi = _st.hi; const vmax = _st.vmax; // v237 快取統計
   const _ax = intradayAxisRange(hi, lo, ref); hi = _ax.hi; lo = _ax.lo; // v217 對稱軸，頂線貼頂
   const volH = axis.volH || 40; // v216 大盤量柱加高
   const ph = h - 16 - volH - 4;
@@ -2823,7 +2854,7 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
     });
   }
   // 當日高/低標在點旁（比照籌碼K），隨即時更新移動
-  const ext = dayExtremes(pts);
+  const ext = _st.ext; // v237 快取極值
   ctx.font = canvasFont(11);
   [[ext.hi, true, UP], [ext.lo, false, DN]].forEach(([e, isHigh, color]) => {
     if (!e) return;
@@ -2850,8 +2881,7 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
       cursorCross(ctx, w, h, cp ? y(cp.close) : null, span, cp ? cp.min : null, plotR);
   } else if (typeof noCursor === "object" && noCursor.min != null) {
     // v233 外層大盤游標：noCursor 傳 {min,alpha} 覆寫，不動個股游標狀態
-    const sm = snapCursorMin(pts, noCursor.min);
-    const cp = pts.find(q => q.min === sm);
+    const cp = pointAtMin(pts, snapCursorMin(pts, noCursor.min));
     if (cp) cursorCross(ctx, w, h, y(cp.close), span, cp.min, plotR, noCursor.alpha);
   }
 }
@@ -2865,11 +2895,21 @@ function drawFlowPanel(cvId, who) {
   const cv = $(cvId); if (!cv || !S.intraday) return;
   const {ctx, w, h} = setupCanvas(cv, 90);
   const pts = S.intraday.points; if (!pts.length) return;
-  let lo = 0, hi = 0, bbMax = 0;
-  pts.forEach(p => {
-    const v = flowVal(p, who); lo = Math.min(lo, v); hi = Math.max(hi, v);
-    if (who === "big") bbMax = Math.max(bbMax, S.unit === "amt" ? p.bigBuyAmt / 1e8 : p.bigBuy);
-  });
+  const _fst = ptsStats(pts, S.intraday.refPrice);
+  const _fr = _fst.flow[S.unit === "amt" ? who + "Amt" : who];
+  let lo = _fr.lo, hi = _fr.hi; const bbMax = _fr.bb;
+  // v237 大戶/散戶面板本體快取：游標移動只 blit＋十字線，不重畫整面板
+  const _fbk = [cvId, w, h, window.devicePixelRatio || 1, _fst.sum, pts.length,
+    who, S.unit, TH.bg, TH.tx, TH.grid, TH.track, upCol(null), dnCol(null),
+    S.stock ? S.stock.code : ""].join("|");
+  if (cv._baseCache && cv._baseCache.key === _fbk) {
+    ctx.drawImage(cv._baseCache.canvas, 0, 0, w, h);
+    const cp0 = pointAtCursor();
+    if (cp0) { let lo0 = lo, hi0 = hi; if (hi0 === lo0) { hi0 += 1; lo0 -= 1; }
+      const y0 = v => 4 + (h - 16 - 8) * (1 - (v - lo0) / (hi0 - lo0));
+      cursorCross(ctx, w, h, y0(flowVal(cp0, who)), 270, cp0.min); }
+    return;
+  }
   if (hi === lo) { hi += 1; lo -= 1; }
   const ph = h - 16;
   const y = v => 4 + (ph - 8) * (1 - (v - lo) / (hi - lo));
@@ -2899,10 +2939,19 @@ function drawFlowPanel(cvId, who) {
       ctx.fillRect(xForMin(p.min, w), y(0) - bh, bw, bh);
     });
   }
+  snapshotBase(cv, _fbk); // v237 面板本體快取（游標不入快取）
   const cp = pointAtCursor();
   cursorCross(ctx, w, h, cp ? y(flowVal(cp, who)) : null, 270, cp ? cp.min : null);
 }
 function fmtAxis(v) { return S.unit === "amt" ? (Math.round(v * 10) / 10) : fmt(v); }
+function pointAtMin(pts, min) { // v237 二分搜尋（拖動熱路徑不線性掃）
+  if (!pts || !pts.length || min == null) return null;
+  let lo = 0, hi = pts.length - 1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1;
+    if (pts[mid].min === min) return pts[mid];
+    if (pts[mid].min < min) lo = mid + 1; else hi = mid - 1; }
+  return null;
+}
 function pointAtCursor(bundle) {
   bundle = bundle || S.intraday;
   if (!bundle) return null;
@@ -2910,7 +2959,7 @@ function pointAtCursor(bundle) {
   if (!pts.length) return null;
   if (S.cursorMin == null) return pts[pts.length - 1];
   const sm = snapCursorMin(pts, S.cursorMin); // v232 最近數據點（非 floor）
-  return pts.find(p => p.min === sm) || pts[pts.length - 1];
+  return pointAtMin(pts, sm) || pts[pts.length - 1];
 }
 function drawPlaceholders() {
   [["#cvPrice", PRICE_CHART_H], ["#cvBig", 90], ["#cvRetail", 90]].forEach(([id, hCss]) => {
@@ -2934,33 +2983,33 @@ function updateFlowTitles() {
   const ro = $("#priceReadout");
   if (ro && S.period === "分時") {
     const chg = ref ? p.close - ref : 0, pct = ref ? chg / ref * 100 : 0;
-    const ext = dayExtremes(S.intraday.points);
+    const ext = ptsStats(S.intraday.points, ref).ext; // v237
     const lim = limitPrices(ref, S.stock && S.stock.etf);
-    ro.innerHTML = "<b>" + pointTimeLabel(p, TW_AXIS) + "</b> 價 <b>" + fmtPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
+    setHtmlIfChanged(ro, "<b>" + pointTimeLabel(p, TW_AXIS) + "</b> 價 <b>" + fmtPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
       (chg >= 0 ? "▲" : "▼") + fmtPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span> 均 " +
       fmtPrice(p.vwap) + " 量 " + fmt(p.vol) + "張" +
       (ext.hi ? "　高 <span style=\"color:var(--tx)\">" + fmtPrice(ext.hi.price) + "</span> 低 <span style=\"color:var(--tx)\">" +
         fmtPrice(ext.lo.price) + "</span>" : "") +
       (lim ? "　漲停 <span class=\"pos\">" + fmtPrice(lim.up) + "</span> 跌停 <span class=\"neg\">" +
-        fmtPrice(lim.down) + "</span>" : "");
+        fmtPrice(lim.down) + "</span>" : ""));
   }
   const unitTxt = S.unit === "amt" ? "億" : "張";
   const bv = flowVal(p, "big"), rv = flowVal(p, "retail");
   const bt = $("#bigTitle"), rt = $("#retailTitle");
-  if (bt) bt.innerHTML = "大戶累積" + (bv >= 0 ? "買超" : "賣超") +
+  if (bt) setHtmlIfChanged(bt, "大戶累積" + (bv >= 0 ? "買超" : "賣超") +
     " <span class=\"" + cls(bv) + "\"><b>" + fmtAxis(Math.abs(bv)) + "</b></span>" + unitTxt +
-    "<span class=\"r\">" + bigMinuteLabel(p, S.unit).text + unitTxt + "</span>";
-  if (rt) rt.innerHTML = "散戶累積" + (rv >= 0 ? "買超" : "賣超") +
-    " <span class=\"" + cls(rv) + "\"><b>" + fmtAxis(Math.abs(rv)) + "</b></span>" + unitTxt;
+    "<span class=\"r\">" + bigMinuteLabel(p, S.unit).text + unitTxt + "</span>");
+  if (rt) setHtmlIfChanged(rt, "散戶累積" + (rv >= 0 ? "買超" : "賣超") +
+    " <span class=\"" + cls(rv) + "\"><b>" + fmtAxis(Math.abs(rv)) + "</b></span>" + unitTxt);
   const cb = $("#ctrlBar");
   if (cb) {
     const tot = p.bigVol + p.retailVol;
     const pctBig = tot ? p.bigVol / tot * 100 : 0;
     const ctrl = ctrlLabel(p.bigVol, p.retailVol, bv, rv);
-    cb.innerHTML = "<div class=\"ctrl-row\"><span class=\"ctrl-tag" + (ctrl.cls || "") + "\">" + ctrl.text + "</span>" +
+    setHtmlIfChanged(cb, "<div class=\"ctrl-row\"><span class=\"ctrl-tag" + (ctrl.cls || "") + "\">" + ctrl.text + "</span>" +
       "<span>大 <b style=\"color:var(--org)\">" + fmt(p.bigVol) + "</b></span>" +
       "<span class=\"ctrl-right\">" + fmt(p.retailVol) + " 散 <span style=\"color:var(--mut)\">" + pctBig.toFixed(0) + "%</span></span></div>" +
-      "<div class=\"ctrl-track\"><div class=\"ctrl-big\" style=\"width:" + pctBig.toFixed(1) + "%\"></div></div>";
+      "<div class=\"ctrl-track\"><div class=\"ctrl-big\" style=\"width:" + pctBig.toFixed(1) + "%\"></div></div>");
   }
   updateCursorTip();
 }
@@ -2978,14 +3027,9 @@ function cursorTipStyle(xFrac, yFrac, rightPx) {
 }
 function intradayCursorYFrac(bundle, p) {
   if (!bundle || !bundle.points || !bundle.points.length || !p) return null;
-  let lo = Infinity, hi = -Infinity;
   const ref = bundle.refPrice != null ? bundle.refPrice : bundle.ref;
-  bundle.points.forEach(q => {
-    lo = Math.min(lo, q.close, q.vwap, q.lo != null ? q.lo : q.close);
-    hi = Math.max(hi, q.close, q.vwap, q.hi != null ? q.hi : q.close);
-  });
-  if (ref) { lo = Math.min(lo, ref); hi = Math.max(hi, ref); }
-  const ax = intradayAxisRange(hi, lo, ref);
+  const _st = ptsStats(bundle.points, ref); // v237 快取統計
+  const ax = intradayAxisRange(_st.hi, _st.lo, ref);
   return ax.hi > ax.lo ? 1 - (p.close - ax.lo) / (ax.hi - ax.lo) : null;
 }
 function placeTip(tip, xFrac, yFrac) {
@@ -3001,13 +3045,13 @@ function updateCursorTip() {
   const chg = ref ? p.close - ref : 0, pct = ref ? chg / ref * 100 : 0;
   const unitTxt = S.unit === "amt" ? "億" : "張";
   const bv = flowVal(p, "big"), rv = flowVal(p, "retail");
-  tip.innerHTML =
+  setHtmlIfChanged(tip,
     "時：" + esc(S.intraday.date || "") + " " + pointTimeLabel(p, TW_AXIS) + "<br>" +
     "價：" + fmtPrice(p.close) + "　均：" + fmtPrice(p.vwap) + "<br>" +
     "量：" + fmt(p.vol) + "張　<span class=\"" + cls(chg) + "\">" +
     (chg >= 0 ? "▲" : "▼") + fmtPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span><br>" +
     "大戶累積" + (bv >= 0 ? "買超" : "賣超") + " <span class=\"" + cls(bv) + "\">" + fmtAxis(Math.abs(bv)) + unitTxt + "</span><br>" +
-    "散戶累積" + (rv >= 0 ? "買超" : "賣超") + " <span class=\"" + cls(rv) + "\">" + fmtAxis(Math.abs(rv)) + unitTxt + "</span>";
+    "散戶累積" + (rv >= 0 ? "買超" : "賣超") + " <span class=\"" + cls(rv) + "\">" + fmtAxis(Math.abs(rv)) + unitTxt + "</span>");
   tip.style.display = "block"; tip.style.opacity = String(S.cursorAlpha);
   placeTip(tip, p.min / 270, intradayCursorYFrac(S.intraday, p)); // v234 四象限避讓
 }
@@ -3021,8 +3065,8 @@ function updateKTip(w) {
   const b = S.kdata[S.cursorK];
   const fmtP = S.intlStock ? fmtIntlPrice : fmtPrice;
   const volUnit = S.intlStock ? "" : "張";
-  tip.innerHTML = "時：" + esc(b.label) + "<br>開：" + fmtP(b.o) + "　高：" + fmtP(b.h) +
-    "<br>低：" + fmtP(b.l) + "　收：" + fmtP(b.c) + "<br>量：" + (b.v == null ? "--（來源無成交量）" : fmt(b.v) + volUnit);
+  setHtmlIfChanged(tip, "時：" + esc(b.label) + "<br>開：" + fmtP(b.o) + "　高：" + fmtP(b.h) +
+    "<br>低：" + fmtP(b.l) + "　收：" + fmtP(b.c) + "<br>量：" + (b.v == null ? "--（來源無成交量）" : fmt(b.v) + volUnit));
   tip.style.display = "block"; tip.style.opacity = String(S.cursorAlpha);
   const kv = S.kView || {start: 0, count: S.kdata.length};
   const vis = S.kdata.slice(kv.start, kv.start + kv.count);
@@ -3040,9 +3084,10 @@ function touchDir(dx, dy) {
 }
 function bindCursor(cv) {
   if (!cv) return;
+  let rectCache = null; // v237 拖動中不每幀 getBoundingClientRect（強制 layout）
   const move = e => {
     cancelCursorHide(); // 觸摸/拖移中不消失
-    const rect = cv.getBoundingClientRect();
+    const rect = rectCache || (rectCache = cv.getBoundingClientRect());
     // v233 取 coalesced 最新點 + rAF 合併，吸附點沒變不重畫
     let cx = e.touches ? e.touches[0].clientX : e.clientX;
     if (e.getCoalescedEvents) { const ce = e.getCoalescedEvents();
@@ -3067,6 +3112,7 @@ function bindCursor(cv) {
     if (e.touches.length !== 1) { touch = null; return; }
     const t = e.touches[0];
     touch = {x0: t.clientX, y0: t.clientY, mode: null, prev: S.cursorMin};
+    rectCache = cv.getBoundingClientRect();
     window._cursorTouchActive = true; cancelSwipeDrag(); // v235 游標中暫停換頁過場
     move(e); // 先顯示游標（tap 即見）；確定垂直捲動時還原
   }, {passive: true});
@@ -3080,10 +3126,10 @@ function bindCursor(cv) {
     }
     if (touch.mode === "cursor") { e.preventDefault(); move(e); }
   }, {passive: false});
-  const endTouch = () => { touch = null; window._cursorTouchActive = false; scheduleCursorHide(); };
+  const endTouch = () => { touch = null; rectCache = null; window._cursorTouchActive = false; scheduleCursorHide(); };
   cv.addEventListener("touchend", endTouch, {passive: true});
   cv.addEventListener("touchcancel", endTouch, {passive: true}); // 捲頁接管時觸發
-  cv.addEventListener("mousedown", e => { window._cursorTouchActive = true; cancelSwipeDrag(); move(e); });
+  cv.addEventListener("mousedown", e => { rectCache = cv.getBoundingClientRect(); window._cursorTouchActive = true; cancelSwipeDrag(); move(e); });
   cv.addEventListener("mousemove", e => { if (e.buttons) move(e); });
   cv.addEventListener("mouseup", () => { window._cursorTouchActive = false; scheduleCursorHide(); });
 }
@@ -3453,27 +3499,27 @@ function drawInd(mkt) { mkt = mkt === undefined ? curMkt() : mkt;
     }
     line(ind.dif, "#e8b33c", y); line(ind.dea, "#4a9eda", y);
     ctx.fillStyle = TH.mut; ctx.fillText(fmtInd(m), 2, 14); ctx.fillText(fmtInd(-m), 2, h - 2);
-    if (title) title.innerHTML = "MACD <span style=\"color:#e8b33c\">DIF " + fmtInd(ind.dif[ci]) +
+    if (title) setHtmlIfChanged(title, "MACD <span style=\"color:#e8b33c\">DIF " + fmtInd(ind.dif[ci]) +
       "</span> <span style=\"color:#4a9eda\">DEA " + fmtInd(ind.dea[ci]) +
-      "</span> 柱 <span class=\"" + cls(ind.hist[ci]) + "\">" + fmtInd(ind.hist[ci]) + "</span>";
+      "</span> 柱 <span class=\"" + cls(ind.hist[ci]) + "\">" + fmtInd(ind.hist[ci]) + "</span>");
   } else if (S.kInd === "KD" || S.kInd === "RSI") {
     const y = v => 6 + (h - 12) * (1 - v / 100);
     grid(y, S.kInd === "KD" ? [20, 50, 80] : [30, 50, 70]);
     if (S.kInd === "KD") {
       line(ind.kd.k, "#e8b33c", y); line(ind.kd.d, "#4a9eda", y);
-      if (title) title.innerHTML = "KD <span style=\"color:#e8b33c\">K " + fmtInd(ind.kd.k[ci]) +
-        "</span> <span style=\"color:#4a9eda\">D " + fmtInd(ind.kd.d[ci]) + "</span>";
+      if (title) setHtmlIfChanged(title, "KD <span style=\"color:#e8b33c\">K " + fmtInd(ind.kd.k[ci]) +
+        "</span> <span style=\"color:#4a9eda\">D " + fmtInd(ind.kd.d[ci]) + "</span>");
     } else {
       line(ind.rsi6, "#e8b33c", y); line(ind.rsi12, "#4a9eda", y);
-      if (title) title.innerHTML = "RSI <span style=\"color:#e8b33c\">6日 " + fmtInd(ind.rsi6[ci]) +
-        "</span> <span style=\"color:#4a9eda\">12日 " + fmtInd(ind.rsi12[ci]) + "</span>";
+      if (title) setHtmlIfChanged(title, "RSI <span style=\"color:#e8b33c\">6日 " + fmtInd(ind.rsi6[ci]) +
+        "</span> <span style=\"color:#4a9eda\">12日 " + fmtInd(ind.rsi12[ci]) + "</span>");
     }
   } else { // VOL
     let vmax = 0;
     for (let i = i0; i <= i1; i++) if (bars[i].v != null) vmax = Math.max(vmax, bars[i].v);
     if (!vmax) { // 來源無成交量：明示，不畫0假量
       ctx.fillStyle = TH.mut; ctx.fillText("此來源無成交量資料", AXIS_W + 8, h / 2);
-      if (title) title.innerHTML = "成交量 <b>--</b>（來源無成交量資料）";
+      if (title) setHtmlIfChanged(title, "成交量 <b>--</b>（來源無成交量資料）");
     } else {
     const y = v => 6 + (h - 12) * (1 - (vmax ? v / vmax : 0));
     for (let i = i0; i <= i1; i++) {
@@ -3484,9 +3530,9 @@ function drawInd(mkt) { mkt = mkt === undefined ? curMkt() : mkt;
     }
     line(ind.volMa5, "#e8b33c", y); line(ind.volMa20, "#4a9eda", y);
     ctx.fillStyle = TH.mut; ctx.fillText(fmt(vmax), 2, 14);
-    if (title) title.innerHTML = "成交量 <b>" + (bars[ci].v == null ? "--" : fmt(bars[ci].v)) + "</b>" + (bars[ci].v == null ? "（來源無成交量）" : (S.intlStock && !S.intlStock.mktId ? "" : "張")) +
+    if (title) setHtmlIfChanged(title, "成交量 <b>" + (bars[ci].v == null ? "--" : fmt(bars[ci].v)) + "</b>" + (bars[ci].v == null ? "（來源無成交量）" : (S.intlStock && !S.intlStock.mktId ? "" : "張")) +
       " <span style=\"color:#e8b33c\">MA5 " + fmtInd(ind.volMa5[ci]) +
-      "</span> <span style=\"color:#4a9eda\">MA20 " + fmtInd(ind.volMa20[ci]) + "</span>";
+      "</span> <span style=\"color:#4a9eda\">MA20 " + fmtInd(ind.volMa20[ci]) + "</span>");
     }
   }
   if (S.cursorK != null && S.cursorK >= i0 && S.cursorK <= i1) {
@@ -3564,23 +3610,28 @@ function drawK() {
   updateKTip(w);
   const b = bars[S.cursorK != null ? S.cursorK : bars.length - 1];
   const ro = $("#priceReadout");
-  if (ro && b) ro.innerHTML = "<b>" + b.label + "</b> 開 " + fmtP(b.o) + " 高 " + fmtP(b.h) +
+  if (ro && b) setHtmlIfChanged(ro, "<b>" + b.label + "</b> 開 " + fmtP(b.o) + " 高 " + fmtP(b.h) +
     " 低 " + fmtP(b.l) + " 收 <b>" + fmtP(b.c) + "</b> 量 " + (b.v == null ? "--" : fmt(b.v) + (S.intlStock && !S.intlStock.mktId ? "" : "張")) +
     (view.count < bars.length ? "　<span style=\"color:var(--mut)\">顯示 " + view.count + "/" + bars.length + " 根・雙擊重置</span>" : "") +
     (ind ? "　布林 上 " + fmtP(ind.boll.up[S.cursorK != null ? S.cursorK : bars.length - 1]) +
       " 中 " + fmtP(ind.boll.mid[S.cursorK != null ? S.cursorK : bars.length - 1]) +
-      " 下 " + fmtP(ind.boll.dn[S.cursorK != null ? S.cursorK : bars.length - 1]) : "");
+      " 下 " + fmtP(ind.boll.dn[S.cursorK != null ? S.cursorK : bars.length - 1]) : ""));
   drawInd(curMkt());
 }
 function bindKCursor(cv) {
   if (!cv) return;
+  let rectCache = null; // v237 拖動中不每幀量 rect
   const idxAtX = clientX => {
-    const rect = cv.getBoundingClientRect(), view = kViewNow();
+    const rect = rectCache || (rectCache = cv.getBoundingClientRect()), view = kViewNow();
     const step = (rect.width - AXIS_W - 4) / view.count;
     const i = view.start + Math.floor((clientX - rect.left - AXIS_W) / step);
     return Math.max(0, Math.min(S.kdata.length - 1, i));
   };
-  const cursorTo = clientX => { if (S.kdata) { cancelCursorHide(); window._cursorTouchActive = true; cancelSwipeDrag(); S.cursorK = idxAtX(clientX); drawK(); } };
+  const cursorTo = clientX => { if (!S.kdata) return; cancelCursorHide();
+    window._cursorTouchActive = true; cancelSwipeDrag();
+    const ni = idxAtX(clientX);
+    if (ni === S.cursorK && S.cursorAlpha === 1) return; // v237 同根跳過
+    S.cursorK = ni; queueCursorRedraw(drawK); }; // v237 rAF 合併一幀畫一次
   let pinch = null, lastTap = 0, lastTapX = 0, touch = null;
   cv.addEventListener("touchstart", e => {
     cancelCursorHide(); // 觸摸中不消失（含 pinch/雙擊）
@@ -3613,7 +3664,7 @@ function bindKCursor(cv) {
       let v = kZoomView(pinch.view, S.kdata.length, pinch.center, pinch.dist / dist);
       v = kPanView(v, S.kdata.length, -Math.round((midX - pinch.midX) / step));
       S.kView = v;
-      drawK();
+      queueCursorRedraw(drawK); // v237 pinch rAF 合併
       e.preventDefault();
     } else if (!pinch && e.touches.length === 1 && touch) {
       const t = e.touches[0];
@@ -3625,17 +3676,18 @@ function bindKCursor(cv) {
       if (touch.mode === "cursor") { e.preventDefault(); cursorTo(t.clientX); }
     }
   }, {passive: false});
-  const endTouch = e => { if (e.touches.length < 2) pinch = null; if (!e.touches.length) { touch = null; window._cursorTouchActive = false; scheduleCursorHide(); } };
+  const endTouch = e => { if (e.touches.length < 2) pinch = null; if (!e.touches.length) { touch = null; rectCache = null; window._cursorTouchActive = false; scheduleCursorHide(); } };
   cv.addEventListener("touchend", endTouch);
   cv.addEventListener("touchcancel", endTouch);
-  cv.addEventListener("mousedown", e => cursorTo(e.clientX));
+  cv.addEventListener("mousedown", e => { rectCache = cv.getBoundingClientRect(); cursorTo(e.clientX); });
   cv.addEventListener("mousemove", e => { if (e.buttons) cursorTo(e.clientX); });
   cv.addEventListener("mouseup", () => { window._cursorTouchActive = false; scheduleCursorHide(); });
   cv.addEventListener("wheel", e => {
     if (!S.kdata) return;
     e.preventDefault();
+    rectCache = cv.getBoundingClientRect();
     S.kView = kZoomView(kViewNow(), S.kdata.length, idxAtX(e.clientX), e.deltaY > 0 ? 1.15 : 0.87);
-    drawK();
+    queueCursorRedraw(drawK); // v237 wheel rAF 合併
   }, {passive: false});
   cv.addEventListener("dblclick", () => { S.kView = null; drawK(); });
 }
@@ -4806,12 +4858,12 @@ function updateIntlReadout() {
   const p = pointAtCursor(b); if (!p) return;
   const ref = b.refPrice;
   const chg = ref ? p.close - ref : 0, pct = ref ? chg / ref * 100 : 0;
-  const ext = dayExtremes(b.points);
-  ro.innerHTML = "<b>" + pointTimeLabel(p, b.axis) + "</b> 價 <b>" + fmtIntlPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
+  const ext = ptsStats(b.points, ref).ext; // v237
+  setHtmlIfChanged(ro, "<b>" + pointTimeLabel(p, b.axis) + "</b> 價 <b>" + fmtIntlPrice(p.close) + "</b> <span class=\"" + cls(chg) + "\">" +
     (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span> 均 " +
     fmtIntlPrice(p.vwap) + " 量 " + fmt(p.vol) +
     (ext.hi ? "　高 <span style=\"color:var(--tx)\">" + fmtIntlPrice(ext.hi.price) +
-      "</span> 低 <span style=\"color:var(--tx)\">" + fmtIntlPrice(ext.lo.price) + "</span>" : "");
+      "</span> 低 <span style=\"color:var(--tx)\">" + fmtIntlPrice(ext.lo.price) + "</span>" : ""));
 }
 function updateIntlCursorTip(tip) {
   const b = S.intlIntraday;
@@ -4819,11 +4871,11 @@ function updateIntlCursorTip(tip) {
   const p = pointAtCursor(b); if (!p) { tip.style.display = "none"; return; }
   const ref = b.refPrice;
   const chg = ref ? p.close - ref : 0, pct = ref ? chg / ref * 100 : 0;
-  tip.innerHTML =
+  setHtmlIfChanged(tip,
     "時：" + esc(b.date || "") + " " + pointTimeLabel(p, b.axis) + "<br>" +
     "價：" + fmtIntlPrice(p.close) + "　均：" + fmtIntlPrice(p.vwap) + "<br>" +
     "量：" + fmt(p.vol) + "　<span class=\"" + cls(chg) + "\">" +
-    (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span>";
+    (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span>");
   tip.style.display = "block"; tip.style.opacity = String(S.cursorAlpha);
   placeTip(tip, b.axis.span ? p.min / b.axis.span : 0, intradayCursorYFrac(b, p)); // v234 四象限
 }
@@ -4847,13 +4899,14 @@ function renderIntlStockBody() {
       "<span class=\"big-price " + cls(chg) + "\"" + flashAttr("intlstock:" + S.intlStock.sym, close) + ">" + fmtIntlPrice(close) +
       intlPriceSuffix(S.intlStock.sym) + "</span>" +
       "<span class=\"detail-chg " + cls(chg) + "\">" + (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) +
-      " (" + pct.toFixed(2) + "%)</span>" +
-      "<span class=\"detail-vol\">" + // v236 劃掉幣別「點」與日期，總量放大基線對齊
-      (d.currency && d.currency !== "點" ? esc(d.currency) + "・" : "") + "總量 " + fmt(d.totalVolume || 0) + "</span></div>" +
-      "<div class=\"flex\" style=\"align-items:center;gap:8px;justify-content:flex-end\"><span class=\"upd-time\">最後更新 " +
+      " (" + pct.toFixed(2) + "%)</span></div>" +
+      // v237 總量移到指數下面（不擠右邊被切掉），更新時間/鈕同一行右邊
+      "<div class=\"detail-vol-row\"><span class=\"detail-vol\">" +
+      (d.currency && d.currency !== "點" ? esc(d.currency) + "・" : "") + "總量 " + fmt(d.totalVolume || 0) + "</span>" +
+      "<span class=\"flex\" style=\"align-items:center;gap:8px\"><span class=\"upd-time\">最後更新 " +
       fmtClock(S.intlUpdatedAt) +
       (S.intlPollNote ? "・<span class=\"err\">" + esc(S.intlPollNote) + "</span>" : "") + "</span>" +
-      "<button class=\"btn xs\" onclick=\"loadIntlStockData(true)\">↻ 立即更新</button></div>"; // v142 時段/自動更新說明移頁底
+      "<button class=\"btn xs\" onclick=\"loadIntlStockData(true)\">↻ 立即更新</button></span></div>"; // v142 時段/自動更新說明移頁底
   }
   h += "<div class=\"periods\">" + PERIODS.map(p =>
     "<button class=\"period" + (S.intlPeriod === p ? " on" : "") +
@@ -9623,7 +9676,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 236; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 237; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -12542,11 +12595,12 @@ function renderStockBody() {
       "<span class=\"qp " + cls(chg) + "\">" + (close != null ? fmtPrice(close) : "--") + "</span>" +
       "<span class=\"qc " + cls(chg) + "\">" + (chg >= 0 ? "▲" : "▼") + fmtPrice(Math.abs(chg)) +
       " (" + pct.toFixed(2) + "%)</span>" +
-      "<span class=\"qv\">量" + fmt(d.totalVolume || 0) + "張</span>" + // v236 日期移除、量放大基線對齊
-      "<span class=\"qm\" id=\"lastUpdated\" title=\"最後更新\">" + fmtClock(S.lastUpdatedAt) +
+      "<button class=\"qbtn\" title=\"立即更新\" onclick=\"manualRefresh()\"" + (S.updating ? " disabled" : "") + ">↻</button></div>" +
+      // v237 總量移到股價下面（不擠右邊），更新時間同一行右邊
+      "<div class=\"detail-vol-row\"><span class=\"qv\" style=\"color:var(--mut);font-size:calc(15.5px*var(--fs));font-weight:700\">量" + fmt(d.totalVolume || 0) + "張</span>" +
+      "<span class=\"qm\" id=\"lastUpdated\" title=\"最後更新\" style=\"color:var(--mut);font-size:calc(11.5px*var(--fs))\">" + fmtClock(S.lastUpdatedAt) +
       (S.updating ? " 更新中" : (isTradingHours() ? " " + Math.round(S.pollDelayMs / 1000) + "秒更新" : "")) +
-      (S.pollNote ? " <span class=\"err\">" + esc(S.pollNote) + "</span>" : "") + "</span>" +
-      "<button class=\"qbtn\" title=\"立即更新\" onclick=\"manualRefresh()\"" + (S.updating ? " disabled" : "") + ">↻</button></div>";
+      (S.pollNote ? " <span class=\"err\">" + esc(S.pollNote) + "</span>" : "") + "</span></div>";
   }
   h += "<div class=\"periods\">" + PERIODS.map(p =>
     "<button class=\"period" + (S.period === p ? " on" : "") + "\" onclick=\"setPeriod('" + p + "')\">" + p + "</button>").join("") + "</div>";
