@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-29T05:09:04+08:00",
+ "generatedAt": "2026-12-29T11:40:39+08:00",
  "note": "公開非敏感行情歷史小包（法人/指數K/月營收/分時備份），不含個人設定、自選或Key",
  "packs": {
   "inst": {
@@ -34,10 +34,10 @@
    "file": "intraday_taiex.json",
    "dataDate": "20261228",
    "rows": 1622,
-   "bytes": 70659,
-   "sha256": "6a03191df666cd3d5207b857657eb1684fb99d9df11c0c179567f6851ed2e7ad",
-   "fnv1a": "500d706f",
-   "updatedAt": "2026-12-29T05:09:04+08:00"
+   "bytes": 70660,
+   "sha256": "acc3996c44c3b82ea28447ef8a86952ae438a4350efbfa99eb4b40583d84aa25",
+   "fnv1a": "751d88c1",
+   "updatedAt": "2026-12-29T11:40:39+08:00"
   },
   "intraday_otc": {
    "file": "intraday_otc.json",
@@ -53,9 +53,9 @@
    "dataDate": "20261228",
    "rows": 1648,
    "bytes": 68599,
-   "sha256": "eb5a941994cb8d8cda3b376a51c54bdd6d66abc31175490ee1ee889f60bf959a",
-   "fnv1a": "ac7cd2ae",
-   "updatedAt": "2026-12-29T05:09:04+08:00"
+   "sha256": "e237cd66026aae2c32c4abed4d256a5ce105b24cc5d4c5d258f3800ed40dcc70",
+   "fnv1a": "b16e9f07",
+   "updatedAt": "2026-12-29T11:40:39+08:00"
   }
  }
 }
