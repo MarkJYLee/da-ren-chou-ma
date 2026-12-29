@@ -1339,7 +1339,7 @@ const S = {
   mkt: {card: "taiex", subTab: store.get("mkt_subtab") === "us" ? "us" : "tw", idx: {}, txf: null, twn: null, twnDay: null, twnNight: null, sub: null, quotes: [], orders: null, loading: false, updatedAt: null, err: "", us: {card: "^IXIC", quotes: {}, intra: {}, focus: "focus", caps: {}, etf: {}, loading: false, updatedAt: null, err: ""}},
   chips: {loading:false, updatedAt:null, night:null, day:null, margin:null, gov:null, err:{}, retailHist:null, verifyMsg:""},
   news: {kind:null, items:[], loading:false, updatedAt:null, err:"", note:""}, // 今日建議 盤前重點/即時新聞
-  brief: {weather:[], topNews:[], econ:[], twHol:[], usIdx:[], usNews:[], loading:false, updatedAt:null, err:""}, // 盤前重點 天氣/重要新聞/自動事件
+  brief: {weather:[], wxLoc:"", topNews:[], econ:[], twHol:[], usIdx:[], usNews:[], loading:false, updatedAt:null, err:""}, // 盤前重點 天氣/重要新聞/自動事件
   movers: {kind:null, up:[], down:[], loading:false, updatedAt:null, err:""}, // 今日建議 強勢股/弱勢股
   adviceSub: "inst", // 今日建議小分頁：inst法人表（首位、預設）/list建議/pre盤前重點/live即時新聞/up強勢股/down弱勢股/post盤後分析/branch主力篩選
   post: {loading:false, updatedAt:null}, // 盤後分析（重用籌碼/大盤/事件快取）
@@ -5187,11 +5187,12 @@ function weatherDesc(code) { // WMO weather code
   if (code >= 95) return "雷陣雨";
   return "多雲";
 }
-function parseWeather(body) {
+function parseWeather(body, places) {
+  const pls = places && places.length ? places : WX_PLACES;
   const j = JSON.parse(body);
   const arr = Array.isArray(j) ? j : [j];
-  if (arr.length < WX_PLACES.length) throw new Error("天氣回應格式異常");
-  return WX_PLACES.map((pl, i) => {
+  if (arr.length < pls.length) throw new Error("天氣回應格式異常");
+  return pls.map((pl, i) => {
     const d = arr[i] && arr[i].daily, cur = arr[i] && arr[i].current;
     if (!d || !d.temperature_2m_max || d.temperature_2m_max[0] == null)
       throw new Error("天氣回應格式異常");
@@ -5199,7 +5200,8 @@ function parseWeather(body) {
       now: cur ? cur.temperature_2m : null,
       lo: d.temperature_2m_min[0], hi: d.temperature_2m_max[0],
       rain: d.precipitation_probability_max ? d.precipitation_probability_max[0] : null,
-      tomLo: d.temperature_2m_min[1], tomHi: d.temperature_2m_max[1],
+      tomLo: d.temperature_2m_min[1] != null ? d.temperature_2m_min[1] : null,
+      tomHi: d.temperature_2m_max[1] != null ? d.temperature_2m_max[1] : null,
       tomRain: d.precipitation_probability_max ? d.precipitation_probability_max[1] : null};
   });
 }
@@ -5215,6 +5217,85 @@ function weatherAdvice(rows) {
   else if (lo <= 18) parts.push("早晚偏涼，帶件外套");
   else if (lo >= 24) parts.push("全天偏暖，薄衣即可");
   return parts.join("；") + "。";
+}
+/* 天氣定位（v224，免新增 Android 權限）：①裝置定位（PWA/Windows 瀏覽器
+   授權後可用；APK 未宣告定位權限會被拒，不擅自加權限）②IP 定位
+   ipwho.is 約略城市級（PWA 可直連；APK/Windows 原生白名單未含此主機
+   會被擋，屬殼版白名單議題、非權限）③都抓不到用設定地點三峽/台北。
+   座標只留記憶體 30 分鐘、不寫入備份；IP 定位會把 IP 送 ipwho.is。 */
+const WX_CITIES = [["基隆市",25.128,121.742],["台北市",25.033,121.565],
+  ["桃園市",24.993,121.301],["新竹市",24.804,120.971],["苗栗市",24.560,120.821],
+  ["台中市",24.138,120.687],["彰化市",24.081,120.539],["南投市",23.961,120.687],
+  ["雲林縣斗六市",23.712,120.541],["嘉義市",23.480,120.449],["台南市",22.999,120.227],
+  ["高雄市",22.620,120.312],["屏東市",22.673,120.487],["宜蘭市",24.757,121.753],
+  ["花蓮市",23.987,121.601],["台東市",22.758,121.144]];
+let wxLocCache = null, wxGeoDenied = false;
+function wxDistKm(aLat, aLon, bLat, bLon) {
+  const r = Math.PI / 180, dLat = (bLat - aLat) * r, dLon = (bLon - aLon) * r;
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+function wxPlacesAt(lat, lon, localName) {
+  const places = [{name: localName, lat, lon}];
+  let best = null;
+  for (const [name, clat, clon] of WX_CITIES) {
+    const d = wxDistKm(lat, lon, clat, clon);
+    if (d > 10 && d < 80 && (!best || d < best.d)) best = {name, lat: clat, lon: clon, d};
+  }
+  if (best) places.push({name: "附近・" + best.name, lat: best.lat, lon: best.lon});
+  else places.push({name: "附近（約15公里）",
+    lat: Math.min(89, lat + 0.1), lon: lon + 0.1});
+  return places;
+}
+function wxGeoPosition() {
+  return new Promise(res => {
+    if (wxGeoDenied || !navigator.geolocation) return res(null);
+    let done = false;
+    const fin = v => { if (!done) { done = true; res(v); } };
+    try {
+      navigator.geolocation.getCurrentPosition(
+        pos => fin(pos && pos.coords ? pos.coords : null),
+        err => { if (err && err.code === 1) wxGeoDenied = true; fin(null); },
+        {timeout: 3500, maximumAge: 1800000, enableHighAccuracy: false});
+    } catch(e) { fin(null); }
+    setTimeout(() => fin(null), 4000);
+  });
+}
+async function wxLocate() { // -> {places, label}
+  if (wxLocCache && Date.now() - wxLocCache.ts < 1800000) return wxLocCache;
+  let out = null;
+  const coords = await wxGeoPosition();
+  if (coords && isFinite(coords.latitude) && isFinite(coords.longitude))
+    out = {places: wxPlacesAt(coords.latitude, coords.longitude, "目前位置"),
+      label: "裝置定位（瀏覽器授權）・當地與附近"};
+  if (!out) {
+    try {
+      const r = await httpGet("https://ipwho.is/");
+      const j = r.status === 200 ? JSON.parse(r.body) : null;
+      if (j && j.success !== false && isFinite(j.latitude) && isFinite(j.longitude) &&
+          Math.abs(j.latitude) <= 90 && Math.abs(j.longitude) <= 180) {
+        const name = [j.city, j.region].filter(Boolean).join("・") || "IP 定位位置";
+        out = {places: wxPlacesAt(j.latitude, j.longitude, name),
+          label: "IP 定位（約略、城市級）・當地與附近"};
+      }
+    } catch(e) {}
+  }
+  if (!out) return {places: WX_PLACES, label: "設定地點（定位未取得）"}; // fallback 不快取，下次重試定位
+  wxLocCache = {...out, ts: Date.now()};
+  return wxLocCache;
+}
+async function fetchWeather() {
+  const loc = await wxLocate();
+  const url = "https://api.open-meteo.com/v1/forecast?latitude=" +
+    loc.places.map(p => p.lat).join(",") + "&longitude=" +
+    loc.places.map(p => p.lon).join(",") +
+    "&current=temperature_2m,weather_code" +
+    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+    "&timezone=auto&forecast_days=2";
+  const r = await httpGet(url);
+  if (r.status !== 200) throw new Error("HTTP " + r.status);
+  return {rows: parseWeather(r.body, loc.places), label: loc.label};
 }
 const BRIEF_EVENTS = [ // date=台北日期, time=台北時間（可空）, text
   {date: "2026-12-22", time: "", text: "台灣 11 月外銷訂單公布"},
@@ -5380,11 +5461,6 @@ async function fetchBrief() {
       return parse(r.body);
     } catch(e) { errs.push(label + "：" + (e.message || e)); return null; }
   };
-  const wxUrl = "https://api.open-meteo.com/v1/forecast?latitude=" +
-    WX_PLACES.map(p => p.lat).join(",") + "&longitude=" + WX_PLACES.map(p => p.lon).join(",") +
-    "&current=temperature_2m,weather_code" +
-    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
-    "&timezone=Asia%2FTaipei&forecast_days=2";
   const usIdxP = Promise.all([["^IXIC", "那斯達克"], ["^GSPC", "S&P500"],
     ["^DJI", "道瓊"], ["^SOX", "費城半導體"]].map(async ([sym, name]) => {
     try { const q = await fetchIntlQuote(sym);
@@ -5392,7 +5468,7 @@ async function fetchBrief() {
     } catch(e) { return null; }
   })).then(a => a.filter(Boolean));
   const [weather, topNews, econ, twHol, usNews, usIdx] = await Promise.all([
-    grab("天氣", wxUrl, parseWeather),
+    fetchWeather().catch(e => { errs.push("天氣：" + (e.message || e)); return null; }),
     grab("重要新聞",
       "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
       b => { const seen = {}; return parseGoogleNewsRss(b) // 保留 Google 重要性排序、不依時間重排
@@ -5416,14 +5492,15 @@ async function loadBrief(force) {
     if (e && e.data) Object.assign(B, e.data, {loading:true}); }
   try {
     const {weather, topNews, econ, twHol, usNews, usIdx, errs} = await fetchBrief();
-    if (weather && weather.length) B.weather = weather;
+    if (weather && weather.rows && weather.rows.length) {
+      B.weather = weather.rows; B.wxLoc = weather.label || ""; }
     if (topNews && topNews.length) B.topNews = topNews;
     if (econ) B.econ = econ; // 空陣列也更新（本週無 High 事件）
     if (twHol) B.twHol = twHol;
     if (usNews && usNews.length) B.usNews = usNews;
     if (usIdx && usIdx.length) B.usIdx = usIdx;
-    if ((weather && weather.length) || (topNews && topNews.length) || econ) B.updatedAt = Date.now();
-    swrStore("brief", {weather:B.weather, topNews:B.topNews, econ:B.econ, twHol:B.twHol, usIdx:B.usIdx, usNews:B.usNews, updatedAt:B.updatedAt});
+    if ((weather && weather.rows && weather.rows.length) || (topNews && topNews.length) || econ) B.updatedAt = Date.now();
+    swrStore("brief", {weather:B.weather, wxLoc:B.wxLoc, topNews:B.topNews, econ:B.econ, twHol:B.twHol, usIdx:B.usIdx, usNews:B.usNews, updatedAt:B.updatedAt});
     B.err = errs.length
       ? "部分資料抓取失敗（" + errs.join("；") + "）" +
         ((B.weather.length || B.topNews.length) ? "，以下為上次資料" : "")
@@ -5453,14 +5530,33 @@ function renderBriefCards() {
       (r.now != null ? "・現在 <b>" + Math.round(r.now) + "°C</b>" : "") +
       "・今日 <b>" + Math.round(r.lo) + "–" + Math.round(r.hi) + "°C</b>" +
       (r.rain != null ? "・降雨機率 " + Math.round(r.rain) + "%" : "") +
-      (r.tomHi != null ? "<br><span class=\"wl\">明日 " + Math.round(r.tomLo) + "–" +
+      (r.tomHi != null && r.tomLo != null ? "<br><span class=\"wl\">明日 " + Math.round(r.tomLo) + "–" +
         Math.round(r.tomHi) + "°C" +
         (r.tomRain != null ? "・降雨 " + Math.round(r.tomRain) + "%" : "") + "</span>" : "") +
       "</span></div>").join("");
     h += "<div class=\"dyn-line\" data-dyn=\"1\">" + esc(weatherAdvice(B.weather)) +
-      "（Open-Meteo 預報，實際以中央氣象署為準）</div>";
+      "（" + esc(B.wxLoc || "設定地點") + "・Open-Meteo 預報，實際以中央氣象署為準）</div>";
   }
   h += "</div>";
+  // 台股盤前要聞＋重要新聞整合（v224，放在美股要聞前面）
+  h += "<div class=\"brief-card\"><div class=\"bt\">📌 台股盤前要聞・重要新聞</div>";
+  {
+    const N = S.news, seen = {}, rows = [];
+    const push = (it, tag) => { const k = it.title.replace(/\s+/g, "");
+      if (!seen[k]) { seen[k] = 1; rows.push({...it, tag}); } };
+    (N.items || []).slice(0, 8).forEach(it => push(it, "盤前"));
+    (B.topNews || []).forEach(it => push(it, "重要"));
+    if (N.note) h += "<div class=\"small mt\">" + esc(N.note) + "</div>";
+    if (!rows.length)
+      h += "<div class=\"msg\" style=\"padding:10px\">" +
+        ((N.loading || B.loading) ? "新聞載入中…" : "尚無新聞資料") + "</div>";
+    else h += rows.map(it =>
+      "<div class=\"news-row\" onclick=\"openNewsUrl('" + escJs(it.url) + "')\">" +
+      "<div class=\"nt\">" + esc(it.title) + "</div>" +
+      "<div class=\"nm\">" + fmtNewsTime(it.ts) + "・" + esc(it.src) +
+      "・" + it.tag + (it.cat ? "・" + esc(it.cat) : "") + "</div></div>").join("");
+  }
+  h += "<div class=\"small mt\">盤前：鉅亨台股/經濟日報盤前專文・重要：Google News 財經焦點・點標題開原文</div></div>";
   // 美股要聞（v222：隔夜美股指數 Yahoo 延遲＋鉅亨美股新聞，抓不到明示不假造）
   h += "<div class=\"brief-card mkt-us\"><div class=\"bt\">🇺🇸 美股要聞</div>";
   if (B.usIdx && B.usIdx.length)
@@ -5478,15 +5574,6 @@ function renderBriefCards() {
       "<div class=\"nt\">" + esc(it.title) + "</div>" +
       "<div class=\"nm\">" + fmtNewsTime(it.ts) + "・" + esc(it.src) + "</div></div>").join("");
   h += "<div class=\"small mt\">指數 Yahoo Finance 延遲約15分（隔夜收盤/盤中依時段）・新聞鉅亨美股・點標題開原文</div></div>";
-  // 重要新聞
-  h += "<div class=\"brief-card\"><div class=\"bt\">📰 重要新聞</div>";
-  if (!B.topNews.length)
-    h += "<div class=\"msg\" style=\"padding:10px\">" + (B.loading ? "重要新聞載入中…" : "尚無重要新聞") + "</div>";
-  else h += B.topNews.map(it =>
-    "<div class=\"news-row\" onclick=\"openNewsUrl('" + escJs(it.url) + "')\">" +
-    "<div class=\"nt\">" + esc(it.title) + "</div>" +
-    "<div class=\"nm\">" + fmtNewsTime(it.ts) + "・" + esc(it.src) + "</div></div>").join("");
-  h += "<div class=\"small mt\">Google News 財經焦點・點標題開原文</div></div>";
   // 下週事件倒數
   const ev = briefEvents(null, B.econ, B.twHol);
   h += "<div class=\"brief-card\"><div class=\"bt\">⏳ 下週事件倒數</div>";
@@ -5574,8 +5661,8 @@ function renderNews(embedded) {
       "<button class=\"btn xs\" onclick=\"loadNews(true);if(S.news.kind==='pre')loadBrief(true)\">↻ 立即更新</button></div></div></header>";
   if (N.kind === "pre") h += renderBriefCards();
   if (N.err) h += "<div class=\"small mt\" style=\"color:var(--org)\">" + esc(N.err) + "</div>";
-  if (N.note) h += "<div class=\"small mt\">" + esc(N.note) + "</div>";
-  if (N.kind === "pre") h += "<div class=\"bt\" style=\"font-weight:700;font-size:calc(16px*var(--fs));margin:14px 2px 2px\">📌 台股盤前要聞</div>";
+  if (N.kind !== "pre" && N.note) h += "<div class=\"small mt\">" + esc(N.note) + "</div>";
+  if (N.kind === "pre") return h; // 台股盤前要聞已整合進盤前重點卡（美股要聞前面）
   if (!N.items.length)
     h += "<div class=\"msg\">" + (N.loading ? "新聞載入中…" : "尚無新聞資料") + "</div>";
   else h += N.items.map(it =>
@@ -9130,7 +9217,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 223; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 224; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -10628,7 +10715,7 @@ function renderSettings() {
   "・大盤：加權/櫃買/台股期貨分時與台股電子盤沿用上浮bar來源，點分時圖進指數頁看分時/K線與技術指標（加權K線Yahoo、櫃買富果歷史K或官方日資料、電子盤期交所夜盤日行情/分時聚合），電子/金融/台股電子盤/富台指列點入看分時/K線（電子/金融富果分時與歷史K、無Key退證交所收盤K；富台指 HiStock UDF），全市場統計鉅亨即時＋細產業分類（對照表維護、未歸類退官方產業別，與籌碼K口徑仍可能不同）；貢獻點數/資金流向為估算口徑，新加坡富台期指 HiStock 即時報價＋UDF分時/K線（60秒快取）；月新高低家數免費來源未接、標示暫無。<br>" +
   "・國際股市：Yahoo Finance 延遲報價（美股約15分鐘），美股時段依美東時間判斷、不含假日。<br>" +
   "・自訂清單：即時報價＋分時/日K縮圖，富果優先、無 Key 退 Yahoo 延遲並標示；報價輪詢間隔依檔數自適應（約45–120秒），分時縮圖快取5分鐘、日K快取15分鐘。<br>" +
-  "・今日建議新聞：盤前重點（含三峽／台北天氣 Open-Meteo、重要新聞 Google News 財經焦點、下週事件倒數自動抓美/日事件＋證交所休市＋台灣總經推估）／即時新聞直連鉅亨公開 API＋經濟日報 RSS，點標題開原文。<br>・個股新聞：Google News RSS＋鉅亨搜尋（標題含名稱/代號），合併去重、點標題開原文。<br>" +
+  "・今日建議新聞：盤前重點（天氣定位優先：裝置定位/IP約略定位，抓不到用三峽／台北設定地點，Open-Meteo；台股盤前要聞與重要新聞整合在美股要聞前面、下週事件倒數自動抓美/日事件＋證交所休市＋台灣總經推估）／即時新聞直連鉅亨公開 API＋經濟日報 RSS，點標題開原文。<br>・個股新聞：Google News RSS＋鉅亨搜尋（標題含名稱/代號），合併去重、點標題開原文。<br>" +
   "・個股基本面卡：法人近5日/外資持股與投信近20日趨勢（證交所 T86/MI_QFIIS、櫃買法人/僑外資持股）、營收與獲利（公開資訊觀測站逐月/逐季，Q4 為全年累計、ROE 年化推估）、資券（證交所/櫃買融資融券餘額）；逐日逐月抓取存本機快取，ETF 無營收/財報。<br>" +
   "・強勢／弱勢：鉅亨即時報價全市場批次抓取排行（上市櫃普通股、排除 ETF 與注意處置、量≥100張），盤中每60秒更新。<br>" +
   "・富果免費版：每分鐘 60 次 API，首次開啟個股需回補全日逐筆（熱門股約 40–60 次呼叫），之後增量更新；盤中每30秒自動刷新當前個股。當天抓到的富果報價/分時/逐筆累計都先暫存手機本機（報價20秒、分時45秒內不重抓、相同請求共用），重開 app 先顯示快取再背景更新，達每分鐘上限時用當天快取並標時間；跨日快取自動丟棄不混日。</div></div>" +
