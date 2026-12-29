@@ -400,6 +400,19 @@ a{color:var(--blu)}
 .flash-dn{animation:flashDn .6s ease-out}
 @media (prefers-reduced-motion:reduce){.flash-up,.flash-dn{animation:none}}
 
+/* v230 過場效果：分時圖卡切換/頁面分頁切換左右滑入（transform+opacity
+   合成層動畫、不重排版面，220ms；低階機不卡頓）。設定可關閉，
+   系統減少動態（prefers-reduced-motion）一律停用。 */
+@keyframes pgInR{from{opacity:.25;transform:translateX(26px)}to{opacity:1;transform:none}}
+@keyframes pgInL{from{opacity:.25;transform:translateX(-26px)}to{opacity:1;transform:none}}
+#app.pg-in-r{animation:pgInR .22s ease-out}
+#app.pg-in-l{animation:pgInL .22s ease-out}
+.chart-swap-r{animation:pgInR .2s ease-out}
+.chart-swap-l{animation:pgInL .2s ease-out}
+.mkt-card{transition:border-color .18s ease,background-color .18s ease}
+.mkt-subtabs button{transition:color .18s ease,border-color .18s ease}
+@media (prefers-reduced-motion:reduce){#app.pg-in-r,#app.pg-in-l,.chart-swap-r,.chart-swap-l{animation:none}.mkt-card,.mkt-subtabs button{transition:none}}
+
 /* v206 桌面寬螢幕適配（Windows 版）：>=900px 側邊頁籤＋內容放寬雙欄卡片；
    手機窄寬度完全維持原版面（media query 外不動） */
 @media (min-width:700px) and (max-width:899px){
@@ -1087,6 +1100,37 @@ function setColorScheme(id) {
   store.set("color_scheme", id); applyColorScheme(); return true;
 }
 function saveColorScheme(id) { if (setColorScheme(id)) render(); }
+/* v230 過場效果開關：預設開，設定頁可關（存 ui_motion）；系統減少
+   動態開啟時一律不播。動畫只用 transform/opacity、220ms，不觸發
+   版面重排，低階機負擔低；左右滑手勢本身不受開關影響。 */
+function motionOn() {
+  if (store.get("ui_motion") === "0") return false;
+  try { return !window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  catch(e) { return true; }
+}
+function setMotion(on) { store.set("ui_motion", on ? "1" : "0"); return true; }
+function saveMotion(v) { setMotion(v === "1"); render(); }
+function motionCard() {
+  const on = store.get("ui_motion") !== "0";
+  return "<div class=\"card\"><b>過場效果</b><div class=\"small\">分時圖卡與分頁切換左右滑入；大盤分時圖左右滑切換加權／櫃買／台股期貨，頁面左右滑切換分頁。系統開啟減少動態時自動停用動畫。存本機、重開保留。</div>" +
+  "<div class=\"chips mt\">" +
+  "<button class=\"chip" + (on ? " on" : "") + "\" onclick=\"saveMotion('1')\">開</button>" +
+  "<button class=\"chip" + (!on ? " on" : "") + "\" onclick=\"saveMotion('0')\">關</button>" +
+  "</div></div>";
+}
+let _pgDir = 0, _chartDir = 0; // 待播過場方向：+1 往右頁（由右滑入）、-1 往左頁
+function queuePageAnim(dir) { _pgDir = motionOn() ? (dir > 0 ? 1 : -1) : 0; }
+function queueChartAnim(dir) { _chartDir = motionOn() ? (dir > 0 ? 1 : -1) : 0; }
+function chartAnimClass() { const d = _chartDir; _chartDir = 0;
+  return d > 0 ? " chart-swap-r" : d < 0 ? " chart-swap-l" : ""; }
+function applyPageAnim(app) {
+  const d = _pgDir; _pgDir = 0;
+  if (!app || !app.classList) return;
+  app.classList.remove("pg-in-r", "pg-in-l");
+  if (!d) return;
+  void app.offsetWidth; // 重啟動畫（連續切頁也播）
+  app.classList.add(d > 0 ? "pg-in-r" : "pg-in-l");
+}
 function colorSchemeCard() {
   const cur = colorScheme().id;
   return "<div class=\"card\"><b>K線紅綠漲跌</b><div class=\"small\">美股與台股分開設定，套用全部 K線／分時／報價漲跌顏色；日韓等其他國際標的跟台股設定。存本機、重開保留。</div>" +
@@ -3619,7 +3663,11 @@ function intlSectionsFor(sub) {
   if (!t || !t[1]) return INTL_SECTIONS.filter(([sec]) => INTL_SUBTABS[0][1].includes(sec)); // 未知/舊存檔退預設指數
   return INTL_SECTIONS.filter(([sec]) => t[1].includes(sec));
 }
-function setIntlSub(sub) { S.intlSub = sub; S.intlSearchQ = ""; globalSeq++; store.set("intl_subtab", sub); render(); scrollPageTop(); loadIntl(false); }
+function setIntlSub(sub) {
+  const _oi = INTL_SUBTABS.findIndex(x => x[0] === S.intlSub),
+        _ni = INTL_SUBTABS.findIndex(x => x[0] === sub);
+  if (_ni >= 0 && _oi >= 0 && _ni !== _oi) queuePageAnim(_ni > _oi ? 1 : -1);
+  S.intlSub = sub; S.intlSearchQ = ""; globalSeq++; store.set("intl_subtab", sub); render(); scrollPageTop(); loadIntl(false); }
 // v111 美股比照日韓：分頁搜尋過濾代號（US=美股上市無交易所後綴、JP=.T、KR=.KS/.KQ）
 function intlSearchFilter() { return S.intlSub === "美股" ? "US" : S.intlSub === "日股" ? "JP" : S.intlSub === "韓股" ? "KR" : null; }
 // 虛擬貨幣（Yahoo BTC-USD 等，24小時交易、日界為 UTC）
@@ -4854,6 +4902,9 @@ function adviceSubTabsHtml() { // 比照國際內頁 chips 小分頁
 }
 function setAdviceSub(sub) {
   if (!ADVICE_SUBTABS.some(([k]) => k === sub)) sub = "inst"; // 未知/舊狀態退法人表，不空白
+  const _oi = ADVICE_SUBTABS.findIndex(([k]) => k === S.adviceSub),
+        _ni = ADVICE_SUBTABS.findIndex(([k]) => k === sub);
+  if (_ni >= 0 && _oi >= 0 && _ni !== _oi) queuePageAnim(_ni > _oi ? 1 : -1);
   S.adviceSub = sub;
   if (sub === "inst" || sub === "list") {
     S.news.kind = null; S.movers.kind = null;
@@ -7345,11 +7396,36 @@ function marketSchedule() {
     if (marketVisible() && !document.hidden)
       (S.mkt.subTab === "us" ? loadMktUs(true) : loadMarket(true)); }, 60000);
 }
-function setMktCard(card) { S.mkt.card = card; render(); }
+function mktCardOrder() { return ["taiex", "otc", mktTxfSession().cardId]; }
+function setMktCard(card, dirOpt) {
+  if (S.mkt.card === card) return;
+  const order = mktCardOrder(), oi = order.indexOf(S.mkt.card), ni = order.indexOf(card);
+  queueChartAnim(dirOpt || (ni >= 0 && oi >= 0 && ni < oi ? -1 : 1));
+  S.mkt.card = card; render();
+}
+function swipeMktCard(dir) { // 分時圖左右滑：加權→櫃買→台股期貨/電子盤循環
+  const order = mktCardOrder();
+  let i = order.indexOf(S.mkt.card); if (i < 0) i = 0;
+  setMktCard(order[(i + dir + order.length) % order.length], dir);
+}
 function ensureMktUs() { if (!S.mkt.us) S.mkt.us = {card: "^IXIC", quotes: {}, intra: {}, focus: "focus", caps: {}, loading: false, updatedAt: null, err: ""}; return S.mkt.us; }
-function setMktSubTab(t) { ensureMktUs(); S.mkt.subTab = t; store.set("mkt_subtab", t); render(); scrollPageTop();
+function setMktSubTab(t) { ensureMktUs();
+  if (S.mkt.subTab === t) return;
+  queuePageAnim(t === "us" ? 1 : -1);
+  S.mkt.subTab = t; store.set("mkt_subtab", t); render(); scrollPageTop();
   if (t === "us") loadMktUs(false); else loadMarket(false); }
-function setMktUsCard(sym) { ensureMktUs().card = sym; render(); }
+function setMktUsCard(sym, dirOpt) {
+  const U = ensureMktUs(); if (U.card === sym) return;
+  const oi = MKT_US_CARDS.findIndex(x => x[0] === U.card),
+        ni = MKT_US_CARDS.findIndex(x => x[0] === sym);
+  queueChartAnim(dirOpt || (ni >= 0 && oi >= 0 && ni < oi ? -1 : 1));
+  U.card = sym; render();
+}
+function swipeMktUsCard(dir) {
+  const U = ensureMktUs();
+  let i = MKT_US_CARDS.findIndex(x => x[0] === U.card); if (i < 0) i = 0;
+  setMktUsCard(MKT_US_CARDS[(i + dir + MKT_US_CARDS.length) % MKT_US_CARDS.length][0], dir);
+}
 function setMktUsFocus(f) { ensureMktUs().focus = f; render(); }
 /* 大盤指數詳情頁（v0.2.60）：點大盤分時圖進指數頁，分時/K線切換＋
    技術指標比照國際個股頁（共用 intlStock 版面與 drawK/drawInd）。
@@ -8269,10 +8345,10 @@ function renderMktUsBody() {
   const bundle = U.intra[U.card];
   let h = "";
   if (U.err) h += "<div class=\"small mt\" style=\"color:var(--org)\">" + esc(U.err) + "</div>";
-  h += "<div class=\"card\"><div class=\"ctitle\">" + curName +
+  h += "<div class=\"card" + chartAnimClass() + "\"><div class=\"ctitle\">" + curName +
     " <span class=\"small\">美股" + usSession() + "</span></div>" +
     (bundle && bundle.points && bundle.points.length
-      ? "<div onclick=\"openIntlStock('" + U.card + "')\"><canvas id=\"cvMktUs\"></canvas></div>"
+      ? "<div class=\"mkt-chart-wrap\" onclick=\"openIntlStock('" + U.card + "')\"><canvas id=\"cvMktUs\"></canvas></div>"
       : "<div class=\"msg\" style=\"padding:30px 6px\">" +
         esc(U.loading ? "分時抓取中…" : "分時暫無資料（來源抓不到，不拿舊圖充數）") + "</div>") +
     "<div class=\"mkt-cards mkt-us-cards\">" + MKT_US_CARDS.map(([sym, name]) =>
@@ -8350,14 +8426,14 @@ function renderMarket() {
   const axis = M.card === "txf" ? MBAR_AXES.txf :
     M.card === "txfnight" ? MBAR_AXES.txfnight : MBAR_AXES.taiex;
   const dec = (M.card === "txf" || M.card === "txfnight") ? 0 : 2;
-  h += "<div class=\"card\"><div class=\"ctitle\">" +
+  h += "<div class=\"card" + chartAnimClass() + "\"><div class=\"ctitle\">" +
     ({taiex: "加權指數", otc: "櫃買指數", txf: "台股期貨",
       txfnight: "台股電子盤"}[M.card]) +
     ((M.card === "txf" || M.card === "txfnight")
       ? " <span class=\"small\">" + sess.label + "</span>" : "") +
     "</div>" +
     (cur && cur.points && cur.points.length
-      ? "<div onclick=\"openMktIdx('" + M.card + "')\">" +
+      ? "<div class=\"mkt-chart-wrap\" onclick=\"openMktIdx('" + M.card + "')\">" +
         "<canvas id=\"cvMkt\"></canvas></div>"
       : "<div class=\"msg\" style=\"padding:30px 6px\" onclick=\"openMktIdx('" + M.card + "')\">" +
         esc(M.loading ? "分時抓取中…" : "分時暫無資料（來源抓不到，不拿舊圖充數），點此看K線") + "</div>") +
@@ -9265,7 +9341,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 229; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 230; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -10283,7 +10359,7 @@ function cloudIntradayFut(night) { // 台指日/夜雲端分時（統一快取�
 const BACKUP_KEYS = ["custom", "ui_theme", "font_scale", "big_threshold",
   "big_threshold_mode", "big_threshold_wan", "yt_live_url", "branch_filter",
   "bt_params", "k_ind", "k_boll", "intl_subtab", "mbar_open", "mbar_tab",
-  "auto_update", "key_prompt_dismissed", "color_scheme"];
+  "auto_update", "key_prompt_dismissed", "color_scheme", "ui_motion"];
 let pendingEncryptedKeys = null; // 還原後待輸入密碼解密的 Key 包（只存記憶體）
 function validEncryptedKeys(o) {
   return !!o && typeof o === "object" && o.v === 1 &&
@@ -10422,7 +10498,7 @@ function validBackupSetting(k, v) { // v209 備份還原值驗證（合法值集
     case "ui_theme": return THEMES.some(t => t.id === v);
     case "color_scheme": return COLOR_SCHEMES.some(t => t.id === v);
     case "k_ind": return K_INDS.some(([id]) => id === v);
-    case "k_boll": case "mbar_open": case "auto_update":
+    case "k_boll": case "mbar_open": case "auto_update": case "ui_motion":
     case "key_prompt_dismissed": return v === "0" || v === "1";
     case "mbar_tab": return ["taiex", "otc", "txf", "txfnight"].includes(v);
     case "intl_subtab": return INTL_SUBTABS.some(([t]) => t === v) ||
@@ -10743,6 +10819,7 @@ function renderSettings() {
   themeCard() +
   colorSchemeCard() +
   fontCard() +
+  motionCard() +
   thresholdCard() +
   ytCard() +
   "<div class=\"card\"><b>富果 API Key</b><div class=\"small\">大戶／散戶逐筆分時需要你自己的富果 MarketData API Key。網頁版 Key 存在瀏覽器 localStorage（未加密，不如 Android 版 Keystore），只存本機、不上傳；共用裝置請勿儲存。未設定時大戶／散戶自動退回 Yahoo 量價推估版並標示。填入新 Key 後按「測試連線」，成功會自動儲存；失敗不儲存並保留原 Key，如仍要儲存可按「儲存」。</div>" +
@@ -15310,10 +15387,10 @@ function render() { // v214 重渲染預設保留捲動位置；切頁/進個股
   if (S.intlStock) { app.innerHTML = renderIntlStock(); renderIntlStockBody();
     renderMbar(); // 國際個股頁隱藏上浮 bar 並清除留白
     if (S.mbar.timer) { clearTimeout(S.mbar.timer); S.mbar.timer = null; }
-    customSchedule(); if (_keepY) window.scrollTo(0, _keepY); return; }
+    customSchedule(); applyPageAnim(app); if (_keepY) window.scrollTo(0, _keepY); return; }
   if (S.stock) { app.innerHTML = renderStock(); renderStockBody();
     renderMbar(); if (mbarVisible()) loadMbar(false); // 個股頁續用上浮 bar（狀態共用）
-    customSchedule(); if (_keepY) window.scrollTo(0, _keepY); return; }
+    customSchedule(); applyPageAnim(app); if (_keepY) window.scrollTo(0, _keepY); return; }
   if (S.tab === "advice") { app.innerHTML = renderAdvice(); if (S.adviceSub === "inst") renderRows(); }
   else if (S.tab === "custom") { app.innerHTML = renderCustom(); renderCustomRows(); scheduleCustomLoad();
     if (S.customSearch) customSearch(S.customSearch); } // 自動更新重繪保留搜尋字與結果
@@ -15326,11 +15403,16 @@ function render() { // v214 重渲染預設保留捲動位置；切頁/進個股
   renderMbar();
   if (mbarVisible()) loadMbar(false); else if (S.mbar.timer) { clearTimeout(S.mbar.timer); S.mbar.timer = null; }
   customSchedule(); chipsSchedule(); newsSchedule(); moversSchedule(); instSchedule(); marketSchedule();
+  applyPageAnim(app);
   if (_keepY) window.scrollTo(0, _keepY);
 }
-document.querySelectorAll("#tabbar button").forEach(b => b.onclick = () => {
-  if (S.tab === b.dataset.tab && !S.stock && !S.intlStock) return;
-  S.tab = b.dataset.tab;
+const TAB_ORDER = ["advice", "custom", "market", "intl", "chips", "backtest", "settings"];
+function goTab(tab, dirOpt) { // v230 底部頁籤/左右滑共用切頁（含過場方向）
+  if (!TAB_ORDER.includes(tab)) return;
+  if (S.tab === tab && !S.stock && !S.intlStock) return;
+  const oi = TAB_ORDER.indexOf(S.tab), ni = TAB_ORDER.indexOf(tab);
+  queuePageAnim(dirOpt || (ni < oi ? -1 : 1));
+  S.tab = tab;
   document.querySelectorAll("#tabbar button").forEach(x =>
     x.classList.toggle("on", x.dataset.tab === S.tab)); // 先畫選中態（v0.2.64）
   requestAnimationFrame(() => {
@@ -15341,7 +15423,58 @@ document.querySelectorAll("#tabbar button").forEach(b => b.onclick = () => {
     if (S.tab === "chips") loadChips(false);
     if (S.tab === "market") (S.mkt.subTab === "us" ? loadMktUs(false) : loadMarket(false));
   });
-});
+}
+document.querySelectorAll("#tabbar button").forEach(b => b.onclick = () => goTab(b.dataset.tab));
+/* v230 左右滑切換：大盤分時圖上滑切圖卡（加權/櫃買/台股期貨、美股三卡），
+   頁面其他區域滑切分頁（台灣指數↔美股行情、國際/今日建議小分頁、
+   邊界接底部頁籤）。守衛：水平主導+距離/時間門檻、避開圖表游標
+   （個股 canvas）、輸入框、按鈕、橫捲區與上浮 bar，避免誤觸；
+   圖卡滑動後抑制隨後的 click（不誤開指數詳情）。 */
+let _swipe = null, _swipeClickUntil = 0;
+function swipePage(dir) { // dir +1 下一分頁（左滑）、-1 上一分頁（右滑）
+  if (S.stock || S.intlStock) return false;
+  if (S.tab === "market") {
+    if (S.mkt.subTab === "tw" && dir > 0) { setMktSubTab("us"); return true; }
+    if (S.mkt.subTab === "us" && dir < 0) { setMktSubTab("tw"); return true; }
+  } else if (S.tab === "intl") {
+    const i = INTL_SUBTABS.findIndex(x => x[0] === S.intlSub), n = i + dir;
+    if (i >= 0 && n >= 0 && n < INTL_SUBTABS.length) { setIntlSub(INTL_SUBTABS[n][0]); return true; }
+  } else if (S.tab === "advice") {
+    const i = ADVICE_SUBTABS.findIndex(([k]) => k === S.adviceSub), n = i + dir;
+    if (i >= 0 && n >= 0 && n < ADVICE_SUBTABS.length) { setAdviceSub(ADVICE_SUBTABS[n][0]); return true; }
+  }
+  const i = TAB_ORDER.indexOf(S.tab), n = i + dir;
+  if (i >= 0 && n >= 0 && n < TAB_ORDER.length) { goTab(TAB_ORDER[n], dir); return true; }
+  return false;
+}
+document.addEventListener("touchstart", e => {
+  _swipe = null;
+  if (!e.touches || e.touches.length !== 1) return;
+  const t = e.touches[0], el = e.target;
+  const inChart = !!(el.closest && el.closest(".mkt-chart-wrap")) && marketVisible();
+  if (!inChart && el.closest && el.closest(
+      "canvas,input,textarea,select,button,a,nav,header,#mbar,.periods,.chips,.dtable,.pv2-wrap,.tick-wrap,.theme-grid,.upd-mask,.upd-toast"))
+    return;
+  _swipe = {x: t.clientX, y: t.clientY, at: Date.now(), chart: inChart};
+}, {passive: true});
+document.addEventListener("touchend", e => {
+  const sw = _swipe; _swipe = null;
+  if (!sw || !e.changedTouches || !e.changedTouches.length) return;
+  const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+  if (Date.now() - sw.at > 700) return;
+  if (sw.chart) {
+    if (Math.abs(dx) < 56 || Math.abs(dy) > 48 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    _swipeClickUntil = Date.now() + 400;
+    if (S.mkt.subTab === "us") swipeMktUsCard(dx < 0 ? 1 : -1);
+    else swipeMktCard(dx < 0 ? 1 : -1);
+    return;
+  }
+  if (Math.abs(dx) < 72 || Math.abs(dy) > 44 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+  if (swipePage(dx < 0 ? 1 : -1)) _swipeClickUntil = Date.now() + 400;
+}, {passive: true});
+document.addEventListener("click", e => { // 滑動後抑制誤觸 click（圖卡開詳情/列點入）
+  if (Date.now() < _swipeClickUntil) { e.preventDefault(); e.stopPropagation(); }
+}, true);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { stopPoll(); stopIntlPoll(); stopKRefresh(); fugleWsStop();
     if (S.mbar.timer) { clearTimeout(S.mbar.timer); S.mbar.timer = null; }
