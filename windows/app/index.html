@@ -391,15 +391,23 @@ a{color:var(--blu)}
 /* v230 過場效果：分時圖卡切換/頁面分頁切換左右滑入（transform+opacity
    合成層動畫、不重排版面，220ms；低階機不卡頓）。設定可關閉，
    系統減少動態（prefers-reduced-motion）一律停用。 */
-@keyframes pgInR{from{opacity:.25;transform:translateX(26px)}to{opacity:1;transform:none}}
-@keyframes pgInL{from{opacity:.25;transform:translateX(-26px)}to{opacity:1;transform:none}}
-#app.pg-in-r{animation:pgInR .22s ease-out}
-#app.pg-in-l{animation:pgInL .22s ease-out}
-.chart-swap-r{animation:pgInR .2s ease-out}
-.chart-swap-l{animation:pgInL .2s ease-out}
+@keyframes pgInR{from{opacity:.45;transform:translate3d(16px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes pgInL{from{opacity:.45;transform:translate3d(-16px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+/* v231 分頁只滑內容、標題列固定不動；新 DOM 子節點自動播，不強制 reflow */
+#app.pg-in-r>*:not(header){animation:pgInR .26s cubic-bezier(.22,.61,.36,1)}
+#app.pg-in-l>*:not(header){animation:pgInL .26s cubic-bezier(.22,.61,.36,1)}
+/* v231 分時圖只滑圖本身（標題/三卡/列表不動），跟手拖動 */
+@keyframes chartInR{from{opacity:.35;transform:translate3d(24px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes chartInL{from{opacity:.35;transform:translate3d(-24px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+.mkt-chart-wrap{overflow:hidden;will-change:transform;touch-action:pan-y}
+/* v231 照 CT：分頁跟手拖動只動內容、標題/頁籤固定，鬆手 settle */
+#app.pg-drag>*:not(header){transform:translate3d(var(--pgdx,0px),0,0);will-change:transform}
+#app.pg-settle>*:not(header){transition:transform .2s ease-out}
+.chart-swap-r{animation:chartInR .28s cubic-bezier(.22,.61,.36,1)}
+.chart-swap-l{animation:chartInL .28s cubic-bezier(.22,.61,.36,1)}
 .mkt-card{transition:border-color .18s ease,background-color .18s ease}
 .mkt-subtabs button{transition:color .18s ease,border-color .18s ease}
-@media (prefers-reduced-motion:reduce){#app.pg-in-r,#app.pg-in-l,.chart-swap-r,.chart-swap-l{animation:none}.mkt-card,.mkt-subtabs button{transition:none}}
+@media (prefers-reduced-motion:reduce){#app.pg-in-r>*:not(header),#app.pg-in-l>*:not(header),.chart-swap-r,.chart-swap-l{animation:none}.mkt-card,.mkt-subtabs button{transition:none}}
 
 /* v206 桌面寬螢幕適配（Windows 版）：>=900px 側邊頁籤＋內容放寬雙欄卡片；
    手機窄寬度完全維持原版面（media query 外不動） */
@@ -1022,7 +1030,7 @@ function setMotion(on) { store.set("ui_motion", on ? "1" : "0"); return true; }
 function saveMotion(v) { setMotion(v === "1"); render(); }
 function motionCard() {
   const on = store.get("ui_motion") !== "0";
-  return "<div class=\"card\"><b>過場效果</b><div class=\"small\">分時圖卡與分頁切換左右滑入；大盤分時圖左右滑切換加權／櫃買／台股期貨，頁面左右滑切換分頁。系統開啟減少動態時自動停用動畫。存本機、重開保留。</div>" +
+  return "<div class=\"card\"><b>過場效果</b><div class=\"small\">切換分時圖只滑動圖本身、其他不動；分頁切換標題固定、內容滑入。大盤分時圖左右滑跟手切換加權／櫃買／台股期貨，頁面左右滑切換分頁。系統開啟減少動態時自動停用動畫。存本機、重開保留。</div>" +
   "<div class=\"chips mt\">" +
   "<button class=\"chip" + (on ? " on" : "") + "\" onclick=\"saveMotion('1')\">開</button>" +
   "<button class=\"chip" + (!on ? " on" : "") + "\" onclick=\"saveMotion('0')\">關</button>" +
@@ -1038,7 +1046,7 @@ function applyPageAnim(app) {
   if (!app || !app.classList) return;
   app.classList.remove("pg-in-r", "pg-in-l");
   if (!d) return;
-  void app.offsetWidth; // 重啟動畫（連續切頁也播）
+  // v231 子節點為新 DOM 自動播動畫，不強制 reflow（避免整頁卡頓）
   app.classList.add(d > 0 ? "pg-in-r" : "pg-in-l");
 }
 function colorSchemeCard() {
@@ -8255,11 +8263,11 @@ function renderMktUsBody() {
   const bundle = U.intra[U.card];
   let h = "";
   if (U.err) h += "<div class=\"small mt\" style=\"color:var(--org)\">" + esc(U.err) + "</div>";
-  h += "<div class=\"card" + chartAnimClass() + "\"><div class=\"ctitle\">" + curName +
+  h += "<div class=\"card\"><div class=\"ctitle\">" + curName +
     " <span class=\"small\">美股" + usSession() + "</span></div>" +
     (bundle && bundle.points && bundle.points.length
-      ? "<div class=\"mkt-chart-wrap\" onclick=\"openIntlStock('" + U.card + "')\"><canvas id=\"cvMktUs\"></canvas></div>"
-      : "<div class=\"msg\" style=\"padding:30px 6px\">" +
+      ? "<div class=\"mkt-chart-wrap" + chartAnimClass() + "\" onclick=\"openIntlStock('" + U.card + "')\"><canvas id=\"cvMktUs\"></canvas></div>"
+      : "<div class=\"msg" + chartAnimClass() + "\" style=\"padding:30px 6px\">" +
         esc(U.loading ? "分時抓取中…" : "分時暫無資料（來源抓不到，不拿舊圖充數）") + "</div>") +
     "<div class=\"mkt-cards mkt-us-cards\">" + MKT_US_CARDS.map(([sym, name]) =>
       mktUsCard(sym, name, U.quotes[sym])).join("") + "</div>" +
@@ -8336,16 +8344,16 @@ function renderMarket() {
   const axis = M.card === "txf" ? MBAR_AXES.txf :
     M.card === "txfnight" ? MBAR_AXES.txfnight : MBAR_AXES.taiex;
   const dec = (M.card === "txf" || M.card === "txfnight") ? 0 : 2;
-  h += "<div class=\"card" + chartAnimClass() + "\"><div class=\"ctitle\">" +
+  h += "<div class=\"card\"><div class=\"ctitle\">" +
     ({taiex: "加權指數", otc: "櫃買指數", txf: "台股期貨",
       txfnight: "台股電子盤"}[M.card]) +
     ((M.card === "txf" || M.card === "txfnight")
       ? " <span class=\"small\">" + sess.label + "</span>" : "") +
     "</div>" +
     (cur && cur.points && cur.points.length
-      ? "<div class=\"mkt-chart-wrap\" onclick=\"openMktIdx('" + M.card + "')\">" +
+      ? "<div class=\"mkt-chart-wrap" + chartAnimClass() + "\" onclick=\"openMktIdx('" + M.card + "')\">" +
         "<canvas id=\"cvMkt\"></canvas></div>"
-      : "<div class=\"msg\" style=\"padding:30px 6px\" onclick=\"openMktIdx('" + M.card + "')\">" +
+      : "<div class=\"msg" + chartAnimClass() + "\" style=\"padding:30px 6px\" onclick=\"openMktIdx('" + M.card + "')\">" +
         esc(M.loading ? "分時抓取中…" : "分時暫無資料（來源抓不到，不拿舊圖充數），點此看K線") + "</div>") +
     "<div class=\"small\">資料來源：" + esc(cur ? cur.src || "" : "") + "</div>" +
     "<div class=\"mkt-cards\">" +
@@ -9251,7 +9259,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 230; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 231; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -15297,6 +15305,7 @@ function pageFootNote() {
   return "<div class=\"sub page-foot\" data-dyn=\"1\">" + t + "</div>";
 }
 function render() { // v214 重渲染預設保留捲動位置；切頁/進個股由 scrollPageTop 明確回頂
+  if (window._pgDragging) { window._renderPending = true; return; } // v231 照 CT：背景重畫不洗拖曳狀態
   const _keepY = window.scrollY || 0;
   migrateTabState();
   document.querySelectorAll("#tabbar button").forEach(b =>
@@ -15373,21 +15382,53 @@ document.addEventListener("touchstart", e => {
   if (!inChart && el.closest && el.closest(
       "canvas,input,textarea,select,button,a,nav,header,#mbar,.periods,.chips,.dtable,.pv2-wrap,.tick-wrap,.theme-grid,.upd-mask,.upd-toast"))
     return;
-  _swipe = {x: t.clientX, y: t.clientY, at: Date.now(), chart: inChart};
+  _swipe = {x: t.clientX, y: t.clientY, at: Date.now(), chart: inChart,
+    el: inChart && el.closest ? el.closest(".mkt-chart-wrap") : null, moved: false};
+}, {passive: true});
+document.addEventListener("touchmove", e => { // v231 跟手拖動：分時只動圖、分頁只動內容
+  const sw = _swipe;
+  if (!sw || !motionOn() || !e.touches || e.touches.length !== 1) return;
+  const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+  if (!sw.moved && (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.4)) return;
+  sw.moved = true; window._pgDragging = true;
+  if (sw.chart && sw.el) {
+    sw.el.style.transition = "none";
+    sw.el.style.transform = "translate3d(" + Math.max(-90, Math.min(90, dx * .55)) + "px,0,0)";
+    sw.el.style.opacity = String(Math.max(.55, 1 - Math.abs(dx) / 420));
+  } else if (!sw.chart) {
+    const app = document.getElementById("app");
+    if (app) { app.classList.remove("pg-in-r", "pg-in-l", "pg-settle");
+      app.classList.add("pg-drag");
+      app.style.setProperty("--pgdx", Math.max(-80, Math.min(80, dx * .38)) + "px"); }
+  }
 }, {passive: true});
 document.addEventListener("touchend", e => {
   const sw = _swipe; _swipe = null;
   if (!sw || !e.changedTouches || !e.changedTouches.length) return;
   const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
-  if (Date.now() - sw.at > 700) return;
+  const dt = Math.max(1, Date.now() - sw.at), vel = Math.abs(dx) / dt;
+  window._pgDragging = false;
+  if (sw.el && sw.moved) { // 跟手結束：未達門檻彈回，達門檻由新圖滑入接手
+    sw.el.style.transition = "transform .2s ease-out,opacity .2s ease-out";
+    sw.el.style.transform = ""; sw.el.style.opacity = "";
+  }
+  if (!sw.chart && sw.moved) { // 分頁 settle 約200ms（照 CT），標題不動
+    const app = document.getElementById("app");
+    if (app) { app.classList.add("pg-settle"); app.style.setProperty("--pgdx", "0px");
+      setTimeout(() => { app.classList.remove("pg-drag", "pg-settle");
+        app.style.removeProperty("--pgdx"); }, 210); }
+  }
+  if (window._renderPending) { window._renderPending = false;
+    if (!sw.moved) setTimeout(render, 0); }
+  if (dt > 700) return;
   if (sw.chart) {
-    if (Math.abs(dx) < 56 || Math.abs(dy) > 48 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    if ((Math.abs(dx) < 48 && !(Math.abs(dx) > 28 && vel > .45)) || Math.abs(dy) > 48 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
     _swipeClickUntil = Date.now() + 400;
     if (S.mkt.subTab === "us") swipeMktUsCard(dx < 0 ? 1 : -1);
     else swipeMktCard(dx < 0 ? 1 : -1);
     return;
   }
-  if (Math.abs(dx) < 72 || Math.abs(dy) > 44 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+  if ((Math.abs(dx) < 56 && !(Math.abs(dx) > 32 && vel > .45)) || Math.abs(dy) > 44 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
   if (swipePage(dx < 0 ? 1 : -1)) _swipeClickUntil = Date.now() + 400;
 }, {passive: true});
 document.addEventListener("click", e => { // 滑動後抑制誤觸 click（圖卡開詳情/列點入）
