@@ -28,8 +28,8 @@ const https = require("https");
 const zlib = require("zlib");
 const crypto = require("crypto");
 
-const BUILTIN_ASSET_VERSION = 210;
-const SHELL_VERSION = 5;
+const BUILTIN_ASSET_VERSION = 225;
+const SHELL_VERSION = 6;
 const DESKTOP_VERSION_NAME = "Windows v" + SHELL_VERSION;
 /* appVersion 版號刻意高於手機 versionCode：桌面版不裝 APK，
  * 檢查更新只會提示介面熱更新，不會誤觸下載安裝套件。 */
@@ -47,7 +47,7 @@ const ALLOWED_HOST_SUFFIXES = [
 const ALLOWED_EXACT_HOSTS = [
   "raw.githubusercontent.com", "cdn.jsdelivr.net", "raw.githack.com",
   "gh-proxy.com", "news.google.com", "openapi.taifex.com.tw",
-  "www.taifex.com.tw", "challenges.cloudflare.com",
+  "www.taifex.com.tw", "challenges.cloudflare.com", "ipwho.is",
 ];
 const UPDATE_HOSTS = [
   "raw.githubusercontent.com", "cdn.jsdelivr.net",
@@ -99,7 +99,8 @@ function isValidStoreKey(key) {
   if (key.endsWith("_key_enc")) return false;
   if (key.startsWith("drive_") || key.startsWith("hot_") ||
       key.startsWith("theme_") || key.startsWith("update_apk") ||
-      key === "js_prefs_migrated") return false;
+      key === "js_prefs_migrated" || key === "taifex_ua" ||
+      key === "cert_check_exception") return false;
   for (let i = 0; i < key.length; i++) {
     const c = key.charCodeAt(i);
     if (c <= 32 || c === 127) return false;
@@ -305,6 +306,7 @@ function fetchChecked(url, method, headers, payload, allowFn, timeoutMs,
           headers: res.headers, finalUrl: current,
         }));
         stream.on("error", reject);
+        if (stream !== res) res.on("error", reject); // pipe 不轉發源頭錯誤
       });
       req.on("timeout", () => req.destroy(new Error("timeout")));
       req.on("error", reject);
@@ -828,14 +830,16 @@ function oauthLoopback(opts) {
     server.on("error", e =>
       finish(new Error("無法開啟本機授權接收埠：" + e.message)));
     server.listen(0, "127.0.0.1", () => {
-      redirectUri = "http://127.0.0.1:" +
-        server.address().port + "/oauth2callback";
-      const url = buildAuthUrl({ clientId: cfg.id, redirectUri, state,
-        challenge, prompt: opts.prompt, picker: !!opts.picker,
-        loginHint: opts.loginHint });
-      shell.openExternal(url).catch(e =>
-        finish(new Error("無法開啟系統瀏覽器登入：" + e.message)));
-      
+      try {
+        redirectUri = "http://127.0.0.1:" +
+          server.address().port + "/oauth2callback";
+        const url = buildAuthUrl({ clientId: cfg.id, redirectUri, state,
+          challenge, prompt: opts.prompt, picker: !!opts.picker,
+          loginHint: opts.loginHint });
+        shell.openExternal(url).catch(e =>
+          finish(new Error("無法開啟系統瀏覽器登入：" + e.message)));
+      } catch (e) { finish(e); }
+
     });
   });
 }
@@ -1084,6 +1088,7 @@ async function driveAction(action, json) {
       const acct = await driveBackupRun(json);
       driveCb("backup_ok", acct || "Google 帳號");
     } else if (action === "restore") {
+      httpBodies.delete("drive_restore"); // 失敗不誤用舊還原內容
       const { body, source } = await driveRestoreRun();
       putHttpBody("drive_restore", body);
       driveCb("restore_ok", source, body.length);
@@ -1192,7 +1197,7 @@ function registerIpc() {
           const e = httpBodies.get(String(a[0] || ""));
           const off = a[1] | 0, len = a[2] | 0;
           ev.returnValue = !e || off < 0 || len <= 0 || off >= e.body.length
-            ? "" : e.body.substring(off, Math.min(e.body.length, off + len));
+            ? "" : e.body.substring(off, Math.min(e.body.length, Math.max(off, off + len)));
           return;
         }
         case "appVersion":

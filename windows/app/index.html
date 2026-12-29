@@ -5128,10 +5128,10 @@ function weatherAdvice(rows) {
   else if (lo >= 24) parts.push("全天偏暖，薄衣即可");
   return parts.join("；") + "。";
 }
-/* 天氣定位（v224，免新增 Android 權限）：①裝置定位（PWA/Windows 瀏覽器
-   授權後可用；APK 未宣告定位權限會被拒，不擅自加權限）②IP 定位
-   ipwho.is 約略城市級（PWA 可直連；APK/Windows 原生白名單未含此主機
-   會被擋，屬殼版白名單議題、非權限）③都抓不到用設定地點三峽/台北。
+/* 天氣定位（v224/v225，免新增 Android 權限）：①裝置定位（PWA/Windows
+   瀏覽器授權後可用；APK 未宣告定位權限會被拒）②IP 定位 ipwho.is
+   約略城市級（v0.3.25/殼v6 起 APK/Windows 原生白名單已含 ipwho.is
+   exact host，手機/桌面可用；舊殼會被擋）③抓不到用設定地點三峽/台北。
    座標只留記憶體 30 分鐘、不寫入備份；IP 定位會把 IP 送 ipwho.is。 */
 const WX_CITIES = [["基隆市",25.128,121.742],["台北市",25.033,121.565],
   ["桃園市",24.993,121.301],["新竹市",24.804,120.971],["苗栗市",24.560,120.821],
@@ -9126,8 +9126,8 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    apkUrl 可為 .apk 直連或 .apk.b64（base64 文字，原生下載後解碼，
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
-const APP_VERSION_CODE = 131, APP_VERSION_NAME = "0.3.24";
-const ASSET_VERSION = 224; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
+const ASSET_VERSION = 225; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
