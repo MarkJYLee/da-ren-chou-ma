@@ -1249,7 +1249,7 @@ const S = {
   mkt: {card: "taiex", subTab: store.get("mkt_subtab") === "us" ? "us" : "tw", idx: {}, txf: null, twn: null, twnDay: null, twnNight: null, sub: null, quotes: [], orders: null, loading: false, updatedAt: null, err: "", us: {card: "^IXIC", quotes: {}, intra: {}, focus: "focus", caps: {}, etf: {}, loading: false, updatedAt: null, err: ""}},
   chips: {loading:false, updatedAt:null, night:null, day:null, margin:null, gov:null, err:{}, retailHist:null, verifyMsg:""},
   news: {kind:null, items:[], loading:false, updatedAt:null, err:"", note:""}, // 今日建議 盤前重點/即時新聞
-  brief: {weather:[], wxLoc:"", topNews:[], econ:[], twHol:[], usIdx:[], usNews:[], loading:false, updatedAt:null, err:""}, // 盤前重點 天氣/重要新聞/自動事件
+  brief: {weather:[], wxLoc:"", topNews:[], topNewsNote:"", econ:[], twHol:[], usIdx:[], usNews:[], loading:false, updatedAt:null, err:""}, // 盤前重點 天氣/重要新聞/自動事件
   movers: {kind:null, up:[], down:[], loading:false, updatedAt:null, err:""}, // 今日建議 強勢股/弱勢股
   adviceSub: "inst", // 今日建議小分頁：inst法人表（首位、預設）/list建議/pre盤前重點/live即時新聞/up強勢股/down弱勢股/post盤後分析/branch主力篩選
   post: {loading:false, updatedAt:null}, // 盤後分析（重用籌碼/大盤/事件快取）
@@ -5362,6 +5362,29 @@ function briefEvents(nowOpt, econOpt, twHolOpt) { // 內建台灣事件＋自動
   const week = all.filter(ev => ev.days <= 7);
   return {week, next: week.length ? null : (all[0] || null)};
 }
+async function fetchTopNews() { // 重要新聞：Google News 財經焦點優先；PWA 經代理常被 Google 擋（503/403，APK 直連正常），失敗改鉅亨頭條備援並明示
+  const dedupe = items => { const seen = {}; return items.filter(it => {
+    const k = it.title.replace(/\s+/g, ""); if (seen[k]) return false; seen[k] = 1; return true; }); };
+  let gErr = "";
+  try {
+    const r = await httpGet("https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=zh-TW&gl=TW&ceid=TW:zh-Hant");
+    if (r.status !== 200) throw new Error("HTTP " + r.status);
+    const items = dedupe(parseGoogleNewsRss(r.body)).slice(0, 5);
+    if (items.length) return {items, note: ""};
+    gErr = "無資料";
+  } catch(e) { gErr = e.message || String(e); }
+  const proxySet = (() => { try { return !!(localStorage.getItem("cors_proxy") || "").trim(); } catch(e) { return false; } })();
+  const why = hasNative ? "Google News 抓取失敗（" + gErr + "）"
+    : proxySet ? "Google News 經 CORS 代理被擋（" + gErr + "）"
+    : "未設定 CORS 代理，Google News 無法網頁直連（設定頁填代理後可抓）";
+  try {
+    const r = await httpGet("https://api.cnyes.com/media/api/v1/newslist/category/headline?limit=30");
+    if (r.status !== 200) throw new Error("HTTP " + r.status);
+    const items = dedupe(parseCnyesNews(r.body)).slice(0, 5);
+    if (items.length) return {items, note: why + "，重要新聞改鉅亨頭條備援"};
+  } catch(e) { return {items: null, note: "", err: why + "；鉅亨頭條備援也失敗（" + (e.message || e) + "）"}; }
+  return {items: null, note: "", err: why + "；鉅亨頭條無資料"};
+}
 async function fetchBrief() {
   const errs = [];
   const grab = async (label, url, parse) => {
@@ -5377,13 +5400,9 @@ async function fetchBrief() {
       return {sym, name, price: q.price, chg: q.chg, pct: q.pct, time: q.time};
     } catch(e) { return null; }
   })).then(a => a.filter(Boolean));
-  const [weather, topNews, econ, twHol, usNews, usIdx] = await Promise.all([
+  const [weather, top, econ, twHol, usNews, usIdx] = await Promise.all([
     fetchWeather().catch(e => { errs.push("天氣：" + (e.message || e)); return null; }),
-    grab("重要新聞",
-      "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
-      b => { const seen = {}; return parseGoogleNewsRss(b) // 保留 Google 重要性排序、不依時間重排
-        .filter(it => { const k = it.title.replace(/\s+/g, "");
-          if (seen[k]) return false; seen[k] = 1; return true; }).slice(0, 5); }),
+    fetchTopNews().then(t => { if (t.err) errs.push("重要新聞：" + t.err); return t; }),
     grab("經濟行事曆", "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
       parseEconCalendar),
     grab("證交所休市", "https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?response=json",
@@ -5391,7 +5410,7 @@ async function fetchBrief() {
     grab("美股要聞", "https://api.cnyes.com/media/api/v1/newslist/category/us_stock?limit=8",
       b => parseCnyesNews(b).slice(0, 6)),
     usIdxP]);
-  return {weather, topNews, econ, twHol, usNews, usIdx, errs};
+  return {weather, topNews: top.items, topNewsNote: top.note || "", econ, twHol, usNews, usIdx, errs};
 }
 async function loadBrief(force) {
   const B = S.brief;
@@ -5401,16 +5420,16 @@ async function loadBrief(force) {
   if (!B.weather.length && !B.topNews.length) { const e = swrPeek("brief");
     if (e && e.data) Object.assign(B, e.data, {loading:true}); }
   try {
-    const {weather, topNews, econ, twHol, usNews, usIdx, errs} = await fetchBrief();
+    const {weather, topNews, topNewsNote, econ, twHol, usNews, usIdx, errs} = await fetchBrief();
     if (weather && weather.rows && weather.rows.length) {
       B.weather = weather.rows; B.wxLoc = weather.label || ""; }
-    if (topNews && topNews.length) B.topNews = topNews;
+    if (topNews && topNews.length) { B.topNews = topNews; B.topNewsNote = topNewsNote || ""; }
     if (econ) B.econ = econ; // 空陣列也更新（本週無 High 事件）
     if (twHol) B.twHol = twHol;
     if (usNews && usNews.length) B.usNews = usNews;
     if (usIdx && usIdx.length) B.usIdx = usIdx;
     if ((weather && weather.rows && weather.rows.length) || (topNews && topNews.length) || econ) B.updatedAt = Date.now();
-    swrStore("brief", {weather:B.weather, wxLoc:B.wxLoc, topNews:B.topNews, econ:B.econ, twHol:B.twHol, usIdx:B.usIdx, usNews:B.usNews, updatedAt:B.updatedAt});
+    swrStore("brief", {weather:B.weather, wxLoc:B.wxLoc, topNews:B.topNews, topNewsNote:B.topNewsNote, econ:B.econ, twHol:B.twHol, usIdx:B.usIdx, usNews:B.usNews, updatedAt:B.updatedAt});
     B.err = errs.length
       ? "部分資料抓取失敗（" + errs.join("；") + "）" +
         ((B.weather.length || B.topNews.length) ? "，以下為上次資料" : "")
@@ -5466,7 +5485,8 @@ function renderBriefCards() {
       "<div class=\"nm\">" + fmtNewsTime(it.ts) + "・" + esc(it.src) +
       "・" + it.tag + (it.cat ? "・" + esc(it.cat) : "") + "</div></div>").join("");
   }
-  h += "<div class=\"small mt\">盤前：鉅亨台股/經濟日報盤前專文・重要：Google News 財經焦點・點標題開原文</div></div>";
+  h += "<div class=\"small mt\">盤前：鉅亨台股/經濟日報盤前專文・" +
+    esc(B.topNewsNote || "重要：Google News 財經焦點") + "・點標題開原文</div></div>";
   // 美股要聞（v222：隔夜美股指數 Yahoo 延遲＋鉅亨美股新聞，抓不到明示不假造）
   h += "<div class=\"brief-card mkt-us\"><div class=\"bt\">🇺🇸 美股要聞</div>";
   if (B.usIdx && B.usIdx.length)
@@ -9127,7 +9147,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 225; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 226; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
