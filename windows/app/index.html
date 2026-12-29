@@ -2237,15 +2237,16 @@ function axisTickLabel(axis, m) {
   return axis.hourly ? String(Math.floor(c / 60)) :
     axis.span > 780 ? pad(Math.floor(c / 60)) + ":00" : pad(Math.floor(c / 60));
 }
-function gridTime(ctx, w, h, axis, topY) {
+function gridTime(ctx, w, h, axis, topY, plotR) {
   axis = axis || TW_AXIS;
+  const right = plotR == null ? w - 4 : plotR;
   ctx.strokeStyle = TH.grid; ctx.fillStyle = TH.mut; ctx.font = canvasFont(11); ctx.lineWidth = 1;
   axisTicks(axis).forEach(m => {
-    const x = xForMin(m, w, axis.span);
+    const x = AXIS_W + (right - AXIS_W) * (m / axis.span);
     // v218 垂直格線由上緣水平線起畫，不突出圖頂
     ctx.beginPath(); ctx.moveTo(x, topY == null ? 6 : topY); ctx.lineTo(x, h - 16); ctx.stroke();
     const label = axisTickLabel(axis, m);
-    ctx.fillText(label, Math.min(x - 6, w - 4 - ctx.measureText(label).width), h - 4);
+    ctx.fillText(label, Math.min(x - 6, right - ctx.measureText(label).width), h - 4);
   });
 }
 /* 游標放手後 1 秒淡出消失：觸摸中取消計時，淡出完清除游標、
@@ -2332,12 +2333,13 @@ function dayExtremes(pts) {
 /* 每分鐘高低範圍線段：價格線畫分鐘收盤，分鐘內 hi/lo 若不畫出來，
    高/低圓點會浮在收盤線外（v0.2.4 實機：高點 2195 紅點與線分離）。
    畫 hi–lo 垂直線段後，圓點正好落在線段端點上。 */
-function minuteRangeSeg(p, w, y, span) {
+function minuteRangeSeg(p, w, y, span, plotR) {
   if (p.hi == null || p.lo == null || p.hi === p.lo) return null;
-  return {x: xForMin(p.min, w, span), yHi: y(p.hi), yLo: y(p.lo)};
+  const right = plotR == null ? w - 4 : plotR;
+  return {x: AXIS_W + (right - AXIS_W) * (p.min / (span || 270)), yHi: y(p.hi), yLo: y(p.lo)};
 }
 /* 高/低圓點座標：與價格線同一座標系（xForMin + y），標籤偏移不影響圓點 */
-function extremeDotPos(e, w, y, span) { return {x: xForMin(e.min, w, span), y: y(e.price)}; }
+function extremeDotPos(e, w, y, span, plotR) { const right = plotR == null ? w - 4 : plotR; return {x: AXIS_W + (right - AXIS_W) * (e.min / (span || 270)), y: y(e.price)}; }
 /* 高低標籤位置：靠左改放點右側、靠右改放左側；高標在點上方（太靠頂改下方），
    低標在點下方（太靠底改上方）。回傳文字左上角座標與對齊方式。 */
 function extremeLabelPos(x, yPx, textW, plotL, plotR, plotT, plotB, isHigh) {
@@ -2403,6 +2405,13 @@ function volAxisLabelYs(h, volH) {
   if (y2 > h - 18) { y2 = h - 18; y1 = Math.min(y1, y2 - 13); }
   return [y1, y2];
 }
+/* v228 軸標緊湊（CT 樣式）：萬點指數整數無逗號小數，軸標在圖外不壓線 */
+function fmtChartAxisPrice(fmtP, v) {
+  if (v == null || !isFinite(v)) return "--";
+  if (Math.abs(v) >= 10000) return String(Math.round(v));
+  if (Math.abs(v) >= 1000) return String(Math.round(v));
+  return fmtP(v);
+}
 /* 分時價格圖：台股預設（270分軸＋漲跌停標示）；國際傳 bundle/axis 覆寫，
    漲跌停僅台股（showLimits），價格格式 fmtP 依幣別小數位。 */
 function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCursor) {
@@ -2427,27 +2436,29 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
   const volH = axis.volH || 40; // v216 大盤量柱加高
   const ph = h - 16 - volH - 4;
   const y = v => 6 + ph * (1 - (v - lo) / (hi - lo));
-  gridTime(ctx, w, h, axis);
+  const plotR = axis.rightLabels ? w - 4 - AXIS_W : w - 4; // v228 右軸標圖外
+  const X = min => AXIS_W + (plotR - AXIS_W) * (min / span);
+  gridTime(ctx, w, h, axis, null, plotR);
   // 水平格線（頂/昨收/底，比照籌碼K）
   ctx.strokeStyle = TH.grid; ctx.lineWidth = 1;
   [hi, lo].forEach(v => {
-    ctx.beginPath(); ctx.moveTo(AXIS_W, y(v)); ctx.lineTo(w - 4, y(v)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(AXIS_W, y(v)); ctx.lineTo(plotR, y(v)); ctx.stroke();
   });
-  ctx.font = canvasFont(11);
+  ctx.font = canvasFont(11); ctx.textAlign = "right";
   [hi, ref, lo].forEach(v => {
     if (v == null) return;
     // 左軸：最高紅、昨收白、最低依漲跌色（比照籌碼K）
     ctx.fillStyle = ref && v === ref ? TH.tx : (v >= (ref || v) ? UP : DN);
-    ctx.fillText(fmtP(v), 2, y(v) + 4);
+    ctx.fillText(fmtChartAxisPrice(fmtP, v), AXIS_W - 4, y(v) + 4);
   });
-  if (axis.rightLabels) { // v216 價格刻度左右標示（截圖）
-    ctx.font = canvasFont(11); ctx.textAlign = "right";
+  ctx.textAlign = "left";
+  if (axis.rightLabels) { // v228 右軸標在繪圖區外（CT 樣式），不壓線
+    ctx.font = canvasFont(11);
     [hi, ref, lo].forEach(v => {
       if (v == null) return;
       ctx.fillStyle = ref && v === ref ? TH.tx : (v >= (ref || v) ? UP : DN);
-      ctx.fillText(fmtP(v), w - 6, y(v) + 4);
+      ctx.fillText(fmtChartAxisPrice(fmtP, v), plotR + 4, y(v) + 4);
     });
-    ctx.textAlign = "left";
   }
   // 量軸藍字（最大量/一半，比照籌碼K左下）
   // v220 量標下移錯開：舊位置與左軸底標（y(lo)+4）只差 4px 重疊
@@ -2456,12 +2467,25 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
   if (vmax > 0) {
     ctx.font = canvasFont(10); ctx.fillStyle = "#4da3ff";
     const vy = volAxisLabelYs(h, volH);
-    ctx.fillText(fmtVolAxis(vmax), 2, vy[0]);
-    ctx.fillText(fmtVolAxis(Math.round(vmax / 2)), 2, vy[1]);
+    ctx.textAlign = "right";
+    ctx.fillText(fmtVolAxis(vmax), AXIS_W - 4, vy[0]);
+    ctx.fillText(fmtVolAxis(Math.round(vmax / 2)), AXIS_W - 4, vy[1]);
+    ctx.textAlign = "left";
   }
-  // v218 系列（填色/量柱/均價/範圍線/價格線）裁切在繪圖區內，
+  // v228 量柱先畫（CT 藍色底部量柱）：舊版量柱在價格區 clip 內，
+  // 量區在 clip 下方被整段裁掉所以看不到成交量；資料無量不畫不假造
+  if (vmax > 0) {
+    const bw0 = Math.max(1, (plotR - AXIS_W) / (span + 1));
+    ctx.fillStyle = "rgba(77,163,255,.85)";
+    pts.forEach(p => {
+      if (!(p.vol > 0)) return;
+      const vh = volH * p.vol / vmax;
+      ctx.fillRect(X(p.min), h - 16 - vh, bw0, vh);
+    });
+  }
+  // v218 系列（填色/均價/範圍線/價格線）裁切在繪圖區內，
   // 極值點與線段不突出上緣水平線；軸標籤在裁切外照常顯示
-  ctx.save(); ctx.beginPath(); ctx.rect(AXIS_W, 6, w - 4 - AXIS_W, ph); ctx.clip();
+  ctx.save(); ctx.beginPath(); ctx.rect(AXIS_W, 6, plotR - AXIS_W, ph); ctx.clip();
   try { // v218 Gemini P2：例外也 restore，不卡 clip
   // 價格線到昨收漸層填色（上紅下綠，比照籌碼K）
   if (ref) {
@@ -2471,8 +2495,8 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
     const gG = ctx.createLinearGradient(0, Math.min(yRef, 6 + ph - 1), 0, 6 + ph);
     gG.addColorStop(0, dnRgba(mkt, .12)); gG.addColorStop(1, dnRgba(mkt, .40));
     for (let i = 1; i < pts.length; i++) {
-      segFillPolys(xForMin(pts[i - 1].min, w, span), y(pts[i - 1].close),
-                   xForMin(pts[i].min, w, span), y(pts[i].close), yRef).forEach(poly => {
+      segFillPolys(X(pts[i - 1].min), y(pts[i - 1].close),
+                   X(pts[i].min), y(pts[i].close), yRef).forEach(poly => {
         ctx.fillStyle = poly.above ? gR : gG;
         ctx.beginPath();
         poly.pts.forEach(([px, py], j) => j ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
@@ -2480,35 +2504,27 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
       });
     }
   }
-  // volume
-  const bw = Math.max(1, (w - AXIS_W) / (span + 1));
-  pts.forEach((p, i) => {
-    const prev = i ? pts[i - 1].close : (ref || p.close);
-    ctx.fillStyle = p.close >= prev ? upRgba(mkt, .75) : dnRgba(mkt, .75);
-    const vh = vmax ? volH * p.vol / vmax : 0;
-    ctx.fillRect(xForMin(p.min, w, span), h - 16 - vh, bw, vh);
-  });
   // 平盤（昨收）線：填色之後再畫，避免被紅/綠填色蓋住看不見（v0.2.28）
   if (ref) {
     const yRef = y(ref);
     ctx.strokeStyle = TH.tx; ctx.lineWidth = 1.4; ctx.setLineDash([6, 4]);
-    ctx.beginPath(); ctx.moveTo(AXIS_W, yRef); ctx.lineTo(w - 4, yRef); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(AXIS_W, yRef); ctx.lineTo(plotR, yRef); ctx.stroke(); ctx.setLineDash([]);
     // 左側昨收價標籤：主題卡片底＋主題字色重畫，壓過填色與鄰近高低標籤
     // （v135 修：舊版底色寫死深色，淺色主題字色深、
     //  字看不見只剩左邊黑塊；個股/國際/大盤/上浮bar 共用此函式全中）
     ctx.font = canvasFont(11);
-    const rt = fmtP(ref), rw = ctx.measureText(rt).width;
-    ctx.fillStyle = TH.card; ctx.fillRect(0, yRef - 8, rw + 6, 16);
-    ctx.fillStyle = TH.tx; ctx.fillText(rt, 2, yRef + 4);
+    const rt = fmtChartAxisPrice(fmtP, ref);
+    ctx.fillStyle = TH.card; ctx.fillRect(0, yRef - 8, AXIS_W - 2, 16);
+    ctx.fillStyle = TH.tx; ctx.textAlign = "right"; ctx.fillText(rt, AXIS_W - 4, yRef + 4); ctx.textAlign = "left";
   }
   // vwap
   ctx.strokeStyle = TH.tx; ctx.lineWidth = 1.2; ctx.beginPath(); // 均價白線（籌碼K）
-  pts.forEach((p, i) => { const x = xForMin(p.min, w, span); i ? ctx.lineTo(x, y(p.vwap)) : ctx.moveTo(x, y(p.vwap)); });
+  pts.forEach((p, i) => { const x = X(p.min); i ? ctx.lineTo(x, y(p.vwap)) : ctx.moveTo(x, y(p.vwap)); });
   ctx.stroke();
   // 每分鐘 hi–lo 範圍線（高/低圓點落在端點，不與收盤線分離）
   ctx.lineWidth = 1.2;
   pts.forEach(p => {
-    const seg = minuteRangeSeg(p, w, y, span);
+    const seg = minuteRangeSeg(p, w, y, span, plotR);
     if (!seg) return;
     ctx.strokeStyle = ref && p.close < ref ? dnRgba(mkt, .55) : upRgba(mkt, .55);
     ctx.beginPath(); ctx.moveTo(seg.x, seg.yHi); ctx.lineTo(seg.x, seg.yLo); ctx.stroke();
@@ -2516,8 +2532,8 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
   // price, red/green segments vs ref
   ctx.lineWidth = 1.8;
   for (let i = 1; i < pts.length; i++) {
-    const x1 = xForMin(pts[i - 1].min, w, span), y1 = y(pts[i - 1].close);
-    const x2 = xForMin(pts[i].min, w, span), y2 = y(pts[i].close);
+    const x1 = X(pts[i - 1].min), y1 = y(pts[i - 1].close);
+    const x2 = X(pts[i].min), y2 = y(pts[i].close);
     // 跨平盤線段在交點切分：盤上紅、盤下綠（與填色同一邊界）
     const parts = ref ? segFillPolys(x1, y1, x2, y2, y(ref))
                       : [{above: true, pts: [[x1, y1], [x2, y2]]}];
@@ -2540,13 +2556,13 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
       ctx.fillStyle = color;
       if (price <= hi && price >= lo) {
         ctx.strokeStyle = color; ctx.globalAlpha = 0.55; ctx.setLineDash([2, 4]);
-        ctx.beginPath(); ctx.moveTo(AXIS_W, y(price)); ctx.lineTo(w - 4, y(price)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(AXIS_W, y(price)); ctx.lineTo(plotR, y(price)); ctx.stroke();
         ctx.setLineDash([]); ctx.globalAlpha = 1;
         ctx.textAlign = "right";
-        ctx.fillText(label, w - 6, y(price) + (isUp ? -4 : 12));
+        ctx.fillText(label, plotR - 6, y(price) + (isUp ? -4 : 12));
       } else {
         ctx.textAlign = "right";
-        ctx.fillText(arrow + " " + label, w - 6, isUp ? 14 : 6 + ph - 2);
+        ctx.fillText(arrow + " " + label, plotR - 6, isUp ? 14 : 6 + ph - 2);
       }
       ctx.textAlign = "left";
     });
@@ -2556,13 +2572,18 @@ function drawPriceChart(bundle, axis, showLimits, fmtP, cvId, heightCss, noCurso
   ctx.font = canvasFont(11);
   [[ext.hi, true, UP], [ext.lo, false, DN]].forEach(([e, isHigh, color]) => {
     if (!e) return;
-    const dot = extremeDotPos(e, w, y, span), x = dot.x, yPx = dot.y, txt = fmtP(e.price);
+    const dot = extremeDotPos(e, w, y, span, plotR), x = dot.x, yPx = dot.y, txt = fmtChartAxisPrice(fmtP, e.price);
     ctx.fillStyle = color;
     ctx.beginPath(); ctx.arc(x, yPx, 2.5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = TH.tx; // 高低價白色標籤（籌碼K）
     const pos = extremeLabelPos(x, yPx, ctx.measureText(txt).width,
-      AXIS_W, w - 4, 6, 6 + ph, isHigh);
+      AXIS_W, plotR, 6, 6 + ph, isHigh);
     ctx.textAlign = pos.align;
+    const tw = ctx.measureText(txt).width;
+    const bx = pos.align === "right" ? pos.tx - tw : pos.align === "center" ? pos.tx - tw / 2 : pos.tx;
+    ctx.globalAlpha = .82; ctx.fillStyle = TH.card;
+    ctx.fillRect(bx - 3, pos.ty - 11, tw + 6, 15); ctx.globalAlpha = 1;
+    ctx.fillStyle = TH.tx;
     ctx.fillText(txt, pos.tx, pos.ty);
     ctx.textAlign = "left";
   });
@@ -8610,7 +8631,14 @@ function drawSparkIntradayBody(ctx, w, h, points, ref, failed, mkt) { // v0.2.65
   if (hi === lo) { hi += 1; lo -= 1; }
   const _ax = intradayAxisRange(hi, lo, ref); hi = _ax.hi; lo = _ax.lo; // v217 縮圖同對稱軸
   const span = Math.max(1, points[points.length - 1].min); // 軸截斷到最後一分鐘，未跑到時間不顯示、線填滿寬度（非交易時段資料至13:30即全日）
-  const X = m => 2 + (w - 4) * Math.min(1, m / span), Y = v => 3 + (h - 6) * (1 - (v - lo) / (hi - lo)); // v218 縮圖線寬不突出上緣
+  let vmax = 0; points.forEach(p => { vmax = Math.max(vmax, p.vol || 0); });
+  const volH = vmax > 0 ? Math.max(8, Math.round(h * .22)) : 0; // v228 縮圖底部藍量柱（有量才畫）
+  const X = m => 2 + (w - 4) * Math.min(1, m / span), Y = v => 3 + (h - 6 - volH) * (1 - (v - lo) / (hi - lo)); // v218 縮圖線寬不突出上緣
+  if (vmax > 0) {
+    ctx.fillStyle = "rgba(77,163,255,.8)";
+    const bw = Math.max(1, (w - 4) / (span + 1));
+    points.forEach(p => { if (p.vol > 0) { const vh = volH * p.vol / vmax; ctx.fillRect(X(p.min), h - 2 - vh, bw, vh); } });
+  }
   if (ref != null) { // 昨收虛線
     ctx.strokeStyle = "rgba(139,150,168,.7)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, Y(ref)); ctx.lineTo(w, Y(ref)); ctx.stroke(); ctx.setLineDash([]);
@@ -9147,7 +9175,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 227; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 228; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
