@@ -7652,6 +7652,7 @@ function mktHeatLabel(s) {
   return {tier: amt ? "full" : pct ? "mid" : "name", name, pct, amt, fs, subFs: subFs2};
 }
 function marketVisible() { return S.tab === "market" && !S.stock && !S.intlStock; }
+let _mktChartSeq = 0; // v240 大盤圖繪製世代：舊 render 的延遲繪圖/游標淡出不得覆蓋新選卡
 let marketTimer = null;
 function marketSchedule() {
   if (marketTimer) { clearTimeout(marketTimer); marketTimer = null; }
@@ -8608,8 +8609,10 @@ function mktUsCard(sym, name, q) {
       : "--") + "</div></button>";
 }
 function renderMktUsBody() {
+  const _seq = ++_mktChartSeq;
   const U = ensureMktUs();
   if (!MKT_US_CARDS.some(x => x[0] === U.card)) U.card = "^IXIC";
+  const _card = U.card; // v240 正規化後綁定選卡
   const curName = (MKT_US_CARDS.find(x => x[0] === U.card) || [])[1] || U.card;
   const bundle = U.intra[U.card];
   let h = "";
@@ -8663,11 +8666,13 @@ function renderMktUsBody() {
     // v218 美股報價延遲說明移頁底，不佔上方版面
     "<div class=\"small\">美股報價說明：指數/費半 Yahoo Finance 延遲約15分（Finnhub 免費無指數即時）；期貨 Yahoo 近24h（基準前一交易日結算）；焦點個股盤中有 Finnhub Key 時即時優先覆蓋。點卡切大圖、點列看分時/K線。時間軸為美東。</div>";
   setTimeout(() => {
-    if (bundle && bundle.points && bundle.points.length && marketVisible() && S.mkt.subTab === "us") {
+    if (_seq !== _mktChartSeq) return; // v240 已切卡/重繪，舊圖不覆蓋
+    if (bundle && bundle.points && bundle.points.length && marketVisible() && S.mkt.subTab === "us" && U.card === _card) {
+      const cvEl = $("#cvMktUs");
       const ax = Object.assign({}, bundle.axis, {rightLabels: true, volH: 52, mkt: "US"});
       const fmtP = v => fmtIntlPrice(v, U.card);
       const redraw = () => { // v233 只重畫圖+浮框，不整頁 render
-        if (!marketVisible() || S.mkt.subTab !== "us" || !$("#cvMktUs")) return;
+        if (_seq !== _mktChartSeq || U.card !== _card || !marketVisible() || S.mkt.subTab !== "us" || $("#cvMktUs") !== cvEl) return; // v240 舊閉包不畫新卡
         drawPriceChart(bundle, ax, false, fmtP, "#cvMktUs", 260,
           S.mktCursorKey === "us:" + U.card && S.mktCursorMin != null
             ? {min: S.mktCursorMin, alpha: S.mktCursorAlpha} : true);
@@ -8676,7 +8681,7 @@ function renderMktUsBody() {
         if (tb) tb.innerHTML = hh.tip; if (rb) rb.innerHTML = hh.readout;
       };
       redraw();
-      bindMktCursor($("#cvMktUs"), "us:" + U.card, bundle, ax, fmtP, redraw);
+      bindMktCursor(cvEl, "us:" + U.card, bundle, ax, fmtP, redraw);
     }
   }, 0);
   return "<div class=\"mkt-us\">" + h + "</div>"; // v222 美股漲跌色容器
@@ -8701,6 +8706,7 @@ function renderMarket() {
         "\" onclick=\"setMktSubTab('" + t + "')\">" + label + "</button>").join("") +
     "</div></header>";
   if (isUs) return h + renderMktUsBody();
+  const _seq = ++_mktChartSeq;
   if (M.err) h += "<div class=\"small mt\" style=\"color:var(--org)\">" + esc(M.err) + "</div>";
   const sess = mktTxfSession(); // v216 誰正在交易誰放卡三，大圖跟隨
   if (!["taiex", "otc", "txf", "txfnight"].includes(M.card)) M.card = "taiex";
@@ -8709,6 +8715,7 @@ function renderMarket() {
   const axis = M.card === "txf" ? MBAR_AXES.txf :
     M.card === "txfnight" ? MBAR_AXES.txfnight : MBAR_AXES.taiex;
   const dec = (M.card === "txf" || M.card === "txfnight") ? 0 : 2;
+  const _card = M.card; // v240 本次繪圖綁定選卡，延遲回呼驗證
   h += "<div class=\"card\"><div class=\"ctitle\">" +
     ({taiex: "加權指數", otc: "櫃買指數", txf: "台股期貨",
       txfnight: "台股電子盤"}[M.card]) +
@@ -8837,20 +8844,22 @@ function renderMarket() {
     "<div class=\"small\">面積=成交金額、顏色=細產業漲跌幅（金額加權；細產業對照表維護、未歸類退官方產業別，與籌碼K口徑仍可能不同）。</div></div>";
   h += "<div class=\"small\">資料整理、非投資建議；估算口徑如各段標示，來源失敗保留上次資料並註明。</div>";
   setTimeout(() => {
-    if (cur && cur.points && cur.points.length && marketVisible()) {
+    if (_seq !== _mktChartSeq) return; // v240 已切卡/重繪，舊圖不覆蓋（櫃買標題配電子盤圖根因）
+    if (cur && cur.points && cur.points.length && marketVisible() && S.mkt.subTab === "tw" && M.card === _card) {
+      const cvEl = $("#cvMkt");
       const ax = Object.assign({}, axis, {rightLabels: true, volH: 52});
       const fmtP = v => mbarFmt(v, dec);
       const redraw = () => {
-        if (!marketVisible() || !$("#cvMkt")) return;
+        if (_seq !== _mktChartSeq || M.card !== _card || !marketVisible() || S.mkt.subTab !== "tw" || $("#cvMkt") !== cvEl) return; // v240 游標淡出舊閉包不畫新卡
         drawPriceChart(cur, ax, false, fmtP, "#cvMkt", 260,
-          S.mktCursorKey === "tw:" + M.card && S.mktCursorMin != null
+          S.mktCursorKey === "tw:" + _card && S.mktCursorMin != null
             ? {min: S.mktCursorMin, alpha: S.mktCursorAlpha} : true);
-        const hh = mktCursorHtml("tw:" + M.card, cur, ax, fmtP);
+        const hh = mktCursorHtml("tw:" + _card, cur, ax, fmtP);
         const tb = $("#mktCursorTipBox"), rb = $("#mktCursorReadoutBox");
         if (tb) tb.innerHTML = hh.tip; if (rb) rb.innerHTML = hh.readout;
       };
       redraw();
-      bindMktCursor($("#cvMkt"), "tw:" + M.card, cur, ax, fmtP, redraw);
+      bindMktCursor(cvEl, "tw:" + _card, cur, ax, fmtP, redraw);
     }
   }, 0);
   return h;
@@ -9639,7 +9648,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 239; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 240; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
