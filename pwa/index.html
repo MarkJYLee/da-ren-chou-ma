@@ -2945,10 +2945,33 @@ function updateFlowTitles() {
   }
   updateCursorTip();
 }
-function placeTip(tip, xFrac) {
-  // 資訊框靠左或靠右，避開游標點所在半邊
-  if (xFrac > 0.52) { tip.style.left = "52px"; tip.style.right = "auto"; }
-  else { tip.style.right = "8px"; tip.style.left = "auto"; }
+/* v234 游標數據框四象限避讓（照 CT）：點在上框顯示下面、點在下框
+   顯示上面，點在右框顯示左邊、點在左框顯示右邊，不擋分時線。
+   yFrac 0=圖頂 1=價格區底；框下移時 bottom 64 避開量柱/時間軸。 */
+function cursorTipQuadrant(xFrac, yFrac) {
+  return {left: xFrac > 0.5, below: yFrac == null || yFrac < 0.5};
+}
+function cursorTipStyle(xFrac, yFrac, rightPx) {
+  const q = cursorTipQuadrant(xFrac, yFrac);
+  return (q.left ? "left:52px;right:auto;" :
+      "right:" + (rightPx == null ? 8 : rightPx) + "px;left:auto;") +
+    (q.below ? "top:auto;bottom:64px;" : "top:8px;bottom:auto;");
+}
+function intradayCursorYFrac(bundle, p) {
+  if (!bundle || !bundle.points || !bundle.points.length || !p) return null;
+  let lo = Infinity, hi = -Infinity;
+  const ref = bundle.refPrice != null ? bundle.refPrice : bundle.ref;
+  bundle.points.forEach(q => {
+    lo = Math.min(lo, q.close, q.vwap, q.lo != null ? q.lo : q.close);
+    hi = Math.max(hi, q.close, q.vwap, q.hi != null ? q.hi : q.close);
+  });
+  if (ref) { lo = Math.min(lo, ref); hi = Math.max(hi, ref); }
+  const ax = intradayAxisRange(hi, lo, ref);
+  return ax.hi > ax.lo ? 1 - (p.close - ax.lo) / (ax.hi - ax.lo) : null;
+}
+function placeTip(tip, xFrac, yFrac) {
+  tip.style.cssText = cursorTipStyle(xFrac, yFrac) +
+    "display:block;opacity:" + S.cursorAlpha;
 }
 function updateCursorTip() {
   const tip = $("#cursorTip"); if (!tip) return;
@@ -2967,7 +2990,7 @@ function updateCursorTip() {
     "大戶累積" + (bv >= 0 ? "買超" : "賣超") + " <span class=\"" + cls(bv) + "\">" + fmtAxis(Math.abs(bv)) + unitTxt + "</span><br>" +
     "散戶累積" + (rv >= 0 ? "買超" : "賣超") + " <span class=\"" + cls(rv) + "\">" + fmtAxis(Math.abs(rv)) + unitTxt + "</span>";
   tip.style.display = "block"; tip.style.opacity = String(S.cursorAlpha);
-  placeTip(tip, p.min / 270); // v232 浮框位置跟吸附點
+  placeTip(tip, p.min / 270, intradayCursorYFrac(S.intraday, p)); // v234 四象限避讓
 }
 function updateKTip(w) {
   const tip = $("#cursorTip"); if (!tip) return;
@@ -2983,7 +3006,11 @@ function updateKTip(w) {
     "<br>低：" + fmtP(b.l) + "　收：" + fmtP(b.c) + "<br>量：" + (b.v == null ? "--（來源無成交量）" : fmt(b.v) + volUnit);
   tip.style.display = "block"; tip.style.opacity = String(S.cursorAlpha);
   const kv = S.kView || {start: 0, count: S.kdata.length};
-  placeTip(tip, kv.count > 1 ? (S.cursorK - kv.start) / (kv.count - 1) : 0);
+  const vis = S.kdata.slice(kv.start, kv.start + kv.count);
+  let klo = Infinity, khi = -Infinity;
+  vis.forEach(x => { klo = Math.min(klo, x.l); khi = Math.max(khi, x.h); });
+  placeTip(tip, kv.count > 1 ? (S.cursorK - kv.start) / (kv.count - 1) : 0,
+    khi > klo ? 1 - (b.c - klo) / (khi - klo) : null); // v234 K線同四象限
 }
 /* 圖表觸控方向鎖定：初始位移垂直為主→放行捲頁（還原游標），
    水平為主→游標模式（preventDefault 不捲頁）；位移太小未定（tap）。 */
@@ -3119,12 +3146,18 @@ function mktCursorHtml(key, bundle, axis, fmtP) {
   const ref = bundle.refPrice != null ? bundle.refPrice : bundle.ref;
   const chg = ref ? q.close - ref : 0, pct = ref ? chg / ref * 100 : 0;
   const frac = axis.span ? q.min / axis.span : 0;
-  const tipStyle = frac > 0.52 ? "left:52px" : "right:8px";
+  // v234 外層數據框跟內層一樣三行（照 CT），不再一長條擋分時線；
+  // 四象限避讓，right 52 避開右軸標
+  const tipStyle = cursorTipStyle(frac, intradayCursorYFrac(bundle, q), 52);
+  const chgHtml = "<span class=\"" + cls(chg) + "\">" + (chg >= 0 ? "▲" : "▼") +
+    esc(fmtP(Math.abs(chg))) + " (" + pct.toFixed(2) + "%)</span>";
+  const tipHtml = "時：" + esc(q.t || "") + "<br>價：" + esc(fmtP(q.close)) +
+    "　均：" + esc(fmtP(q.vwap)) + "<br>量：" + esc(fmt(q.vol || 0)) + "　" + chgHtml;
   const txt = (q.t || "") + " 價 " + fmtP(q.close) + " " +
     (chg >= 0 ? "▲" : "▼") + fmtP(Math.abs(chg)) + " (" + pct.toFixed(2) + "%) 均 " +
     fmtP(q.vwap) + " 量 " + fmt(q.vol || 0);
-  return {tip: "<div class=\"mkt-cursor-tip\" style=\"" + tipStyle + ";opacity:" +
-      S.mktCursorAlpha + "\">" + esc(txt) + "</div>",
+  return {tip: "<div class=\"mkt-cursor-tip\" style=\"" + tipStyle + "opacity:" +
+      S.mktCursorAlpha + "\">" + tipHtml + "</div>",
     readout: "<div class=\"readout\">" + esc(txt) + "</div>"};
 }
 /* K line */
@@ -4772,7 +4805,7 @@ function updateIntlCursorTip(tip) {
     "量：" + fmt(p.vol) + "　<span class=\"" + cls(chg) + "\">" +
     (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) + " (" + pct.toFixed(2) + "%)</span>";
   tip.style.display = "block"; tip.style.opacity = String(S.cursorAlpha);
-  placeTip(tip, b.axis.span ? p.min / b.axis.span : 0); // v232 跟吸附點
+  placeTip(tip, b.axis.span ? p.min / b.axis.span : 0, intradayCursorYFrac(b, p)); // v234 四象限
 }
 function renderIntlStock() {
   const st = S.intlStock;
@@ -9570,7 +9603,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 233; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 234; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
