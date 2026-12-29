@@ -977,8 +977,8 @@ function saveTheme(id) { if (setTheme(id)) render(); }
    upCol/dnCol(mkt)。日韓等其他國際標的跟台股設定（其慣例紅漲）。 */
 const COLOR_SCHEMES = [
   {id:"usG_twR", name:"美綠漲・台紅漲", us:"g", tw:"r"},
-  {id:"bothG", name:"美台都綠漲", us:"g", tw:"g"},
-  {id:"bothR", name:"美台都紅漲（綠跌）", us:"r", tw:"r"},
+  {id:"bothG", name:"美台綠漲", us:"g", tw:"g"},
+  {id:"bothR", name:"美台紅漲", us:"r", tw:"r"},
   {id:"usR_twG", name:"美紅漲・台綠漲", us:"r", tw:"g"}
 ];
 function colorScheme() {
@@ -9175,7 +9175,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 228; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 229; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
