@@ -1,25 +1,25 @@
 {
  "version": 1,
- "generatedAt": "2026-12-29T22:01:34+08:00",
+ "generatedAt": "2026-12-30T02:17:49+08:00",
  "note": "公開非敏感行情歷史小包（法人/指數K/月營收/分時備份），不含個人設定、自選或Key",
  "packs": {
   "inst": {
    "file": "inst_latest.json",
    "dataDate": "20261229",
    "rows": 2176,
-   "bytes": 263072,
-   "sha256": "edb632939a3ee0882f57e83d5afff82799807034ef36a06dd6ce3bacc8342d69",
-   "fnv1a": "a076059f",
-   "updatedAt": "2026-12-29T22:01:34+08:00"
+   "bytes": 262750,
+   "sha256": "a0d1868741ac505ca77c4060327c7985e68d590e77f59aac7aafff215f0bf00e",
+   "fnv1a": "a1414545",
+   "updatedAt": "2026-12-30T02:17:49+08:00"
   },
   "index_k": {
    "file": "index_k.json",
    "dataDate": "20261229",
    "rows": 560,
    "bytes": 45774,
-   "sha256": "341c26748235ec1a296d8beaa28780e6fd7c0c956965d461b6cd9754d590cda6",
-   "fnv1a": "9cae6d6a",
-   "updatedAt": "2026-12-29T22:01:34+08:00"
+   "sha256": "4accb0a3092385ca59f6f603c1e0d1120bf620786fbd72e622c718083070ac89",
+   "fnv1a": "aa0ab94a",
+   "updatedAt": "2026-12-30T02:17:49+08:00"
   },
   "revenue": {
    "file": "revenue_latest.json",
