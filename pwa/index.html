@@ -4887,6 +4887,19 @@ function renderIntlStock() {
   h += "<div id=\"intlStockBody\"></div>";
   return h;
 }
+function detailTotalVolumeLabel(d) { // v238 總量單位：指數億、期貨口，不假造
+  const st = S.intlStock, v = d && d.totalVolume;
+  if (v == null || !isFinite(v) || v <= 0) return "--";
+  const futIds = ["txf", "txfnight", "twn", "twnnight"];
+  if (st && futIds.includes(st.mktId)) return fmt(Math.round(v)) + "口"; // 台指/富台期貨
+  if (d.futures) return fmt(Math.round(v)) + "口"; // 美期等國際期貨
+  if (st && st.mktId === "taiex") return fmt(Math.round(v)) + "億"; // 成交金額（億元）
+  if (st && ["otc", "elec", "fin"].includes(st.mktId))
+    return (v / 100000).toFixed(1) + "億"; // 富果張數→億股（1億股=10萬張）
+  if (st && /^\^/.test(st.sym || "")) return (v / 1e8).toFixed(1) + "億"; // 國際指數股數→億股
+  if (d.crypto || (d.currency && d.currency !== "點")) return fmt(Math.round(v));
+  return fmtVolAxis(v) + "股"; // 國際個股 Yahoo 股數
+}
 function renderIntlStockBody() {
   const el = $("#intlStockBody"); if (!el || !S.intlStock) return;
   const d = S.intlIntraday;
@@ -4902,7 +4915,8 @@ function renderIntlStockBody() {
       " (" + pct.toFixed(2) + "%)</span></div>" +
       // v237 總量移到指數下面（不擠右邊被切掉），更新時間/鈕同一行右邊
       "<div class=\"detail-vol-row\"><span class=\"detail-vol\">" +
-      (d.currency && d.currency !== "點" ? esc(d.currency) + "・" : "") + "總量 " + fmt(d.totalVolume || 0) + "</span>" +
+      (d.currency && d.currency !== "點" && !d.futures && !/^\^/.test(S.intlStock.sym || "")
+        ? esc(d.currency) + "・" : "") + "總量 " + detailTotalVolumeLabel(d) + "</span>" +
       "<span class=\"flex\" style=\"align-items:center;gap:8px\"><span class=\"upd-time\">最後更新 " +
       fmtClock(S.intlUpdatedAt) +
       (S.intlPollNote ? "・<span class=\"err\">" + esc(S.intlPollNote) + "</span>" : "") + "</span>" +
@@ -7773,7 +7787,8 @@ function mktIdxBundle(id, d) { // mbar 資料 → 國際個股頁分時 bundle
     date: mbarNormDate(d.pointsDate || d.sessionDate || d.date || "") || d.label || "",
     refPrice: d.refPrice != null ? d.refPrice : d.ref,
     closePrice: d.price,
-    totalVolume: d.totalVolume != null ? d.totalVolume : points.reduce((a, p) => a + (p.vol || 0), 0),
+    totalVolume: d.totalVolume !== undefined ? d.totalVolume
+      : points.reduce((a, p) => a + (p.vol || 0), 0),
     currency: "點", tzName: "Asia/Taipei", src: d.src || "",
     cachedAt: d.cachedAt || null, updatedAt: new Date()};
 }
@@ -7821,6 +7836,8 @@ async function loadMktSubIdxIntraday(id) {
     if (points.length && price != null && pointsDate &&
         pointsDate === mbarNormDate(quote.date || pointsDate)) {
       const d = {points, pointsDate, ref: quote.previousClose,
+        totalVolume: quote.total && quote.total.tradeVolume != null ?
+          quote.total.tradeVolume : null,
         refPrice: quote.previousClose, price, date: quote.date || pointsDate,
         src: "富果即時・" + sym + "・" + (quote.date || pointsDate) +
           (quote._cacheStale ? "・本機快取 " + fugleCacheClock(quote._cacheTs) + "（429）" : "")};
@@ -9676,7 +9693,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 237; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 238; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -13047,6 +13064,7 @@ async function loadMbarTaiex() {
   // 成交金額量柱/右側只用與分時同日期的金額資料，不混日
   const amtSameDay = amt && mbarNormDate(amt.date) === d.pointsDate;
   if (amtSameDay) d.points.forEach(p => { p.vol = Math.round(amt.perMin[p.min] || 0); });
+  d.totalVolume = amtSameDay ? amt.total : null; // v238 億（成交金額）；金額非同日不以張數冒充億
   d.extra = mbarAmountExtra(amtSameDay ? amt : null, prevAmt);
   d.src = (d.fugleSym ? "富果即時・加權指數 " + d.fugleSym +
       (d.cachedAt ? "・本機快取 " + fugleCacheClock(d.cachedAt) + "（429）" : "")
@@ -13454,7 +13472,9 @@ async function loadMbarOtc() {
         ["最低", mbarFmt(quote.lowPrice != null ? quote.lowPrice
           : (points.length ? Math.min(...points.map(p => p.lo != null ? p.lo : p.close)) : null), 2)],
         ["總量", quote.total && quote.total.tradeVolume != null ?
-          fmtVolAxis(quote.total.tradeVolume) : "--"]],
+          (quote.total.tradeVolume / 100000).toFixed(1) + "億" : "--"]], // v238 張→億股
+      totalVolume: quote.total && quote.total.tradeVolume != null ?
+        quote.total.tradeVolume : null,
       src: "富果即時・櫃買指數 " + sym + "・" + (quote.date || pointsDate) +
         (quote._cacheStale ? "・本機快取 " + fugleCacheClock(quote._cacheTs) + "（429）" : "")};
     // 分時與報價同日期才採用（舊日分時丟棄、走 MIS 即時值）
