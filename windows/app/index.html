@@ -134,8 +134,8 @@ canvas{width:100%;display:block;touch-action:pan-y} /* 垂直滑動放行捲頁�
 #cvPrice{height:260px}#cvBig,#cvRetail{height:90px}#cvInd{height:110px}
 .quote-row{display:flex;align-items:baseline;gap:7px;white-space:nowrap;overflow:hidden;margin-top:6px;font-variant-numeric:tabular-nums}
 .quote-row .qp{font-size:calc(27px*var(--fs));font-weight:800}
-.quote-row .qc{font-size:calc(14px*var(--fs));font-weight:700}
-.quote-row .qp,.quote-row .qc{flex:0 0 auto}.quote-row .qm{color:var(--mut);font-size:calc(11.5px*var(--fs));min-width:0;overflow:hidden;text-overflow:ellipsis}
+.quote-row .qc{font-size:calc(19px*var(--fs));font-weight:800}
+.quote-row .qp,.quote-row .qc{flex:0 0 auto}.quote-row .qm{color:var(--mut);font-size:calc(11.5px*var(--fs));min-width:0;overflow:hidden;text-overflow:ellipsis}.quote-row .qv{color:var(--mut);font-size:calc(15.5px*var(--fs));font-weight:700;flex:0 0 auto}
 .quote-row .qbtn{margin-left:auto;flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:8px;padding:4px 9px;font-size:calc(14px*var(--fs))}
 .loading{color:var(--mut);text-align:center;padding:26px 10px;line-height:1.8;font-size:calc(14px*var(--fs))}
 .periods{display:flex;gap:4px;overflow-x:auto;padding:5px 0;scrollbar-width:none}
@@ -193,6 +193,8 @@ canvas{width:100%;display:block;touch-action:pan-y} /* 垂直滑動放行捲頁�
 .tick-head{color:var(--mut);font-size:calc(13px*var(--fs));border-bottom:1px solid var(--line)}
 .tick-head span:first-child,.tick-row span:first-child{text-align:left;color:var(--mut)}
 .big-price{font-size:calc(34px*var(--fs));font-weight:800}
+.detail-chg{font-size:calc(21px*var(--fs));font-weight:800;white-space:nowrap}
+.detail-vol{color:var(--mut);font-size:calc(17px*var(--fs));font-weight:700;white-space:nowrap}
 .readout{font-size:calc(12.5px*var(--fs));color:var(--mut);min-height:18px;font-variant-numeric:tabular-nums;padding:3px 2px}
 .readout b{color:var(--tx)}
 .panel-title{font-size:calc(14px*var(--fs));padding:4px 2px 1px}
@@ -2512,8 +2514,8 @@ function fmtVolAxis(v) { // 量軸緊湊標示（指數成交量可達數十億�
 /* v217 分時價格軸對稱（籌碼K美股圖取法）：以昨收/基準為中心，
    上下取 max(高-基準, 基準-低) 對稱範圍，頂/底水平線貼齊圖緣，
    一側極值頂到線、另一側留白對稱；無基準退資料中點對稱＋小留白。 */
-function intradayAxisRange(hi, lo, ref) {
-  if (ref) { const r = Math.max(hi - ref, ref - lo, Math.abs(ref) * 0.001, 1e-9);
+function intradayAxisRange(hi, lo, ref) { // v236 上下邊線與最高/最低留白，不緊貼
+  if (ref) { const r = Math.max(hi - ref, ref - lo, Math.abs(ref) * 0.001, 1e-9) * 1.08;
     return {hi: ref + r, lo: ref - r}; }
   const pad = (hi - lo) * 0.08 || 1, mid = (hi + lo) / 2, r = (hi - lo) / 2 + pad;
   return {hi: mid + r, lo: mid - r};
@@ -4754,10 +4756,10 @@ function renderIntlStockBody() {
     h += "<div class=\"flex mt\" style=\"align-items:baseline;gap:12px\">" +
       "<span class=\"big-price " + cls(chg) + "\"" + flashAttr("intlstock:" + S.intlStock.sym, close) + ">" + fmtIntlPrice(close) +
       intlPriceSuffix(S.intlStock.sym) + "</span>" +
-      "<span class=\"" + cls(chg) + "\">" + (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) +
+      "<span class=\"detail-chg " + cls(chg) + "\">" + (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg)) +
       " (" + pct.toFixed(2) + "%)</span>" +
-      "<span style=\"color:var(--mut);font-size:calc(13px*var(--fs))\">" +
-      esc(d.currency) + "・總量 " + fmt(d.totalVolume || 0) + "・" + esc(d.date || "") + "</span></div>" +
+      "<span class=\"detail-vol\">" + // v236 劃掉幣別「點」與日期，總量放大基線對齊
+      (d.currency && d.currency !== "點" ? esc(d.currency) + "・" : "") + "總量 " + fmt(d.totalVolume || 0) + "</span></div>" +
       "<div class=\"flex\" style=\"align-items:center;gap:8px;justify-content:flex-end\"><span class=\"upd-time\">最後更新 " +
       fmtClock(S.intlUpdatedAt) +
       (S.intlPollNote ? "・<span class=\"err\">" + esc(S.intlPollNote) + "</span>" : "") + "</span>" +
@@ -4766,7 +4768,7 @@ function renderIntlStockBody() {
   h += "<div class=\"periods\">" + PERIODS.map(p =>
     "<button class=\"period" + (S.intlPeriod === p ? " on" : "") +
     "\" onclick=\"setIntlPeriod('" + p + "')\">" + p + "</button>").join("") + "</div>";
-  h += "<div id=\"intlMsg\" class=\"small\">" + esc(S.intlMsg || "") + "</div>";
+  h += "<div id=\"intlMsg\" class=\"small\">" + esc(/^快取/.test(S.intlMsg || "") ? "" : (S.intlMsg || "")) + "</div>"; // v236 快取更新中行不顯示
   if (S.intlPeriod !== "分時") h += "<div class=\"src\">K線手勢：單指拖移看十字游標、雙指縮放平移、雙擊重置</div>";
   if (!d && S.intlPeriod === "分時") {
     h += S.intlError
@@ -9531,7 +9533,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 235; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 236; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -12450,7 +12452,7 @@ function renderStockBody() {
       "<span class=\"qp " + cls(chg) + "\">" + (close != null ? fmtPrice(close) : "--") + "</span>" +
       "<span class=\"qc " + cls(chg) + "\">" + (chg >= 0 ? "▲" : "▼") + fmtPrice(Math.abs(chg)) +
       " (" + pct.toFixed(2) + "%)</span>" +
-      "<span class=\"qm\">量" + fmt(d.totalVolume || 0) + "張 " + esc((d.date || "").slice(5)) + "</span>" +
+      "<span class=\"qv\">量" + fmt(d.totalVolume || 0) + "張</span>" + // v236 日期移除、量放大基線對齊
       "<span class=\"qm\" id=\"lastUpdated\" title=\"最後更新\">" + fmtClock(S.lastUpdatedAt) +
       (S.updating ? " 更新中" : (isTradingHours() ? " " + Math.round(S.pollDelayMs / 1000) + "秒更新" : "")) +
       (S.pollNote ? " <span class=\"err\">" + esc(S.pollNote) + "</span>" : "") + "</span>" +
@@ -12458,7 +12460,7 @@ function renderStockBody() {
   }
   h += "<div class=\"periods\">" + PERIODS.map(p =>
     "<button class=\"period" + (S.period === p ? " on" : "") + "\" onclick=\"setPeriod('" + p + "')\">" + p + "</button>").join("") + "</div>";
-  h += "<div id=\"stockMsg\" class=\"small\">" + esc(S.stockMsg || "") + "</div>";
+  h += "<div id=\"stockMsg\" class=\"small\">" + esc(/^快取/.test(S.stockMsg || "") ? "" : (S.stockMsg || "")) + "</div>"; // v236 快取更新中行不顯示
   if (S.period !== "分時") h += "<div class=\"src\">K線手勢：單指拖移看十字游標、雙指縮放平移、雙擊重置</div>";
   if (!d && S.period === "分時") {
     h += S.stockError
