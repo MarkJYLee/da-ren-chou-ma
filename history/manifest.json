@@ -1,34 +1,34 @@
 {
  "version": 1,
- "generatedAt": "2026-12-30T14:21:45+08:00",
+ "generatedAt": "2026-12-31T06:50:21+08:00",
  "note": "公開非敏感行情歷史小包（法人/指數K/月營收/分時備份），不含個人設定、自選或Key",
  "packs": {
   "inst": {
    "file": "inst_latest.json",
-   "dataDate": "20261229",
-   "rows": 2176,
-   "bytes": 262750,
-   "sha256": "a0d1868741ac505ca77c4060327c7985e68d590e77f59aac7aafff215f0bf00e",
-   "fnv1a": "a1414545",
-   "updatedAt": "2026-12-30T02:17:49+08:00"
+   "dataDate": "20261230",
+   "rows": 2147,
+   "bytes": 259457,
+   "sha256": "97b064c576f4cfe91b06cd91e266e410e71ca7f247d7092d0adeaf561b94c563",
+   "fnv1a": "efa648bf",
+   "updatedAt": "2026-12-31T06:50:21+08:00"
   },
   "index_k": {
    "file": "index_k.json",
-   "dataDate": "20261229",
+   "dataDate": "20261230",
    "rows": 560,
-   "bytes": 45774,
-   "sha256": "4accb0a3092385ca59f6f603c1e0d1120bf620786fbd72e622c718083070ac89",
-   "fnv1a": "aa0ab94a",
-   "updatedAt": "2026-12-30T02:17:49+08:00"
+   "bytes": 45772,
+   "sha256": "ad7249914750af5fabdb4f8be63e5300d9c4614b9dd7775da3b00003822b224d",
+   "fnv1a": "7fe39688",
+   "updatedAt": "2026-12-31T06:50:21+08:00"
   },
   "revenue": {
    "file": "revenue_latest.json",
    "dataDate": "202611",
-   "rows": 1876,
-   "bytes": 56042,
-   "sha256": "b77a2f667723331bf65b77baef74820f5154c0254252e86d1e898293ae4eb843",
-   "fnv1a": "ebf9f415",
-   "updatedAt": "2026-12-29T22:01:34+08:00"
+   "rows": 1875,
+   "bytes": 56011,
+   "sha256": "fa3c712f17f9688f8f5a860593af5dc73b073625cc6e555248baa888233d5cd3",
+   "fnv1a": "5551b3ad",
+   "updatedAt": "2026-12-31T06:50:21+08:00"
   },
   "intraday_taiex": {
    "file": "intraday_taiex.json",
@@ -59,12 +59,12 @@
   },
   "intraday_txf_night": {
    "file": "intraday_txf_night.json",
-   "dataDate": "20261229",
-   "rows": 2476,
-   "bytes": 103093,
-   "sha256": "a568d3c407c6050b636dfbba4fdc66500fba6d47be24928d4aa0181f214e873f",
-   "fnv1a": "b5ef0176",
-   "updatedAt": "2026-12-30T09:51:35+08:00"
+   "dataDate": "20261230",
+   "rows": 3310,
+   "bytes": 137862,
+   "sha256": "a3d1336d0319f149c20a248905c7e382947c56000723b355cea29393231bb697",
+   "fnv1a": "a725c61f",
+   "updatedAt": "2026-12-31T06:50:21+08:00"
   }
  }
 }
