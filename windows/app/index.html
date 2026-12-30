@@ -8650,7 +8650,7 @@ function renderMktUsBody() {
     "個股" + (finnhubKey() ? "盤中 Finnhub 即時、其餘 Yahoo 延遲" : "Yahoo 延遲約15分") + "。</div></div>" +
     // v218 美股報價延遲說明移頁底，不佔上方版面
     "<div class=\"small\">美股報價說明：指數/費半 Yahoo Finance 延遲約15分（Finnhub 免費無指數即時）；期貨 Yahoo 近24h（基準前一交易日結算）；焦點個股盤中有 Finnhub Key 時即時優先覆蓋。點卡切大圖、點列看分時/K線。時間軸為美東。</div>";
-  setTimeout(() => {
+  queueMktChartDraw(() => { // v242 同步繪製不閃空白（原 setTimeout 延遲一幀）
     if (_seq !== _mktChartSeq) return; // v240 已切卡/重繪，舊圖不覆蓋
     if (bundle && bundle.points && bundle.points.length && marketVisible() && S.mkt.subTab === "us" && U.card === _card) {
       const cvEl = $("#cvMktUs");
@@ -8668,7 +8668,7 @@ function renderMktUsBody() {
       redraw();
       bindMktCursor(cvEl, "us:" + U.card, bundle, ax, fmtP, redraw);
     }
-  }, 0);
+  });
   return "<div class=\"mkt-us\">" + h + "</div>"; // v222 美股漲跌色容器
 }
 function renderMarket() {
@@ -8828,7 +8828,7 @@ function renderMarket() {
       : "<div class=\"small\">尚無資料</div>") +
     "<div class=\"small\">面積=成交金額、顏色=細產業漲跌幅（金額加權；細產業對照表維護、未歸類退官方產業別，與籌碼K口徑仍可能不同）。</div></div>";
   h += "<div class=\"small\">資料整理、非投資建議；估算口徑如各段標示，來源失敗保留上次資料並註明。</div>";
-  setTimeout(() => {
+  queueMktChartDraw(() => { // v242 同步繪製不閃空白（原 setTimeout 延遲一幀）
     if (_seq !== _mktChartSeq) return; // v240 已切卡/重繪，舊圖不覆蓋（櫃買標題配電子盤圖根因）
     if (cur && cur.points && cur.points.length && marketVisible() && S.mkt.subTab === "tw" && M.card === _card) {
       const cvEl = $("#cvMkt");
@@ -8846,7 +8846,7 @@ function renderMarket() {
       redraw();
       bindMktCursor(cvEl, "tw:" + _card, cur, ax, fmtP, redraw);
     }
-  }, 0);
+  });
   return h;
 }
 
@@ -9633,7 +9633,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 241; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 242; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -15681,39 +15681,18 @@ function pageFootNote() {
   else t = "大人籌碼 v" + esc(installedVersion().name) + "・直連資料源版";
   return "<div class=\"sub page-foot\" data-dyn=\"1\">" + t + "</div>";
 }
-/* v241 更新不閃動：整頁 innerHTML 重建會讓 canvas 變空白、等 setTimeout
-   重畫才回來（整畫面閃一下）。重建前先把舊 canvas 畫面存下，重建後立刻
-   貼回同 id 的新 canvas，新數據畫好前保留舊幀。 */
-function preserveCanvasFrames(app) {
-  const frames = {};
-  try {
-    app.querySelectorAll("canvas[id]").forEach(cv => {
-      if (!cv.width || !cv.height) return;
-      const c = document.createElement("canvas");
-      c.width = cv.width; c.height = cv.height;
-      c.getContext("2d").drawImage(cv, 0, 0);
-      frames[cv.id] = {canvas: c, styleH: cv.style.height};
-    });
-  } catch(e) {}
-  return frames;
-}
-function restoreCanvasFrames(app, frames) {
-  try {
-    Object.keys(frames).forEach(id => {
-      const cv = app.querySelector("#" + id);
-      if (!cv) return;
-      const f = frames[id];
-      if (cv.width !== f.canvas.width) cv.width = f.canvas.width;
-      if (cv.height !== f.canvas.height) cv.height = f.canvas.height;
-      if (f.styleH) cv.style.height = f.styleH;
-      cv.getContext("2d").drawImage(f.canvas, 0, 0);
-    });
-  } catch(e) {}
-}
+/* v242 緊急修 v241 疊影：舊幀保留已移除。根因 restore 時 ctx 仍帶
+   setupCanvas 的 DPR transform，drawImage 舊 backing 被放大 DPR 倍貼回，
+   且 restore 在新圖同步畫好後執行、覆蓋新圖（軸標籤巨大化/疊影/切股錯位）。
+   防閃改同步繪製：個股/國際/K線/大戶散戶在 innerHTML 後同一同步任務內
+   畫完（瀏覽器不 paint 空白幀）；大盤圖原 setTimeout(0) 延遲一幀，
+   改 queueMktChartDraw 登記、render() 掛上 DOM 後同任務 flush。 */
+let _mktPendingDraw = null;
+function queueMktChartDraw(fn) { _mktPendingDraw = fn; }
+function flushMktChartDraw() { const f = _mktPendingDraw; _mktPendingDraw = null; if (f) f(); }
 function render() { // v214 重渲染預設保留捲動位置；切頁/進個股由 scrollPageTop 明確回頂
   if (window._pgDragging) { window._renderPending = true; return; } // v231 照 CT：背景重畫不洗拖曳狀態
   const _keepY = window.scrollY || 0;
-  const _frames = preserveCanvasFrames($("#app")); // v241 舊幀保留
   migrateTabState();
   document.querySelectorAll("#tabbar button").forEach(b =>
     b.classList.toggle("on", b.dataset.tab === S.tab && !S.stock && !S.intlStock));
@@ -15721,14 +15700,14 @@ function render() { // v214 重渲染預設保留捲動位置；切頁/進個股
   if (S.intlStock) { app.innerHTML = renderIntlStock(); renderIntlStockBody();
     renderMbar(); // 國際個股頁隱藏上浮 bar 並清除留白
     if (S.mbar.timer) { clearTimeout(S.mbar.timer); S.mbar.timer = null; }
-    customSchedule(); restoreCanvasFrames(app, _frames); applyPageAnim(app); if (_keepY) window.scrollTo(0, _keepY); return; }
+    customSchedule(); applyPageAnim(app); if (_keepY) window.scrollTo(0, _keepY); return; }
   if (S.stock) { app.innerHTML = renderStock(); renderStockBody();
     renderMbar(); if (mbarVisible()) loadMbar(false); // 個股頁續用上浮 bar（狀態共用）
-    customSchedule(); restoreCanvasFrames(app, _frames); applyPageAnim(app); if (_keepY) window.scrollTo(0, _keepY); return; }
+    customSchedule(); applyPageAnim(app); if (_keepY) window.scrollTo(0, _keepY); return; }
   if (S.tab === "advice") { app.innerHTML = renderAdvice(); if (S.adviceSub === "inst") renderRows(); }
   else if (S.tab === "custom") { app.innerHTML = renderCustom(); renderCustomRows(); scheduleCustomLoad();
     if (S.customSearch) customSearch(S.customSearch); } // 自動更新重繪保留搜尋字與結果
-  else if (S.tab === "market") app.innerHTML = renderMarket();
+  else if (S.tab === "market") { app.innerHTML = renderMarket(); flushMktChartDraw(); }
   else if (S.tab === "intl") app.innerHTML = renderIntl();
   else if (S.tab === "chips") { app.innerHTML = renderChips(); drawRetailChart(); }
   else if (S.tab === "backtest") { app.innerHTML = renderBacktest(); drawBtChart(); }
@@ -15737,7 +15716,6 @@ function render() { // v214 重渲染預設保留捲動位置；切頁/進個股
   renderMbar();
   if (mbarVisible()) loadMbar(false); else if (S.mbar.timer) { clearTimeout(S.mbar.timer); S.mbar.timer = null; }
   customSchedule(); chipsSchedule(); newsSchedule(); moversSchedule(); instSchedule(); marketSchedule();
-  restoreCanvasFrames(app, _frames); // v241 新圖畫好前先貼舊幀，不閃空白
   applyPageAnim(app);
   if (_keepY) window.scrollTo(0, _keepY);
 }
