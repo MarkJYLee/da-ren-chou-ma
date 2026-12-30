@@ -140,7 +140,8 @@ nav button{position:relative}
 .msg{color:var(--mut);text-align:center;padding:28px 10px;line-height:1.7}
 .err{color:var(--red)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
-canvas{width:100%;display:block;touch-action:pan-y} /* 垂直滑動放行捲頁，水平才給游標（方向鎖定見 bindCursor/bindKCursor） */
+canvas{width:100%;display:block;touch-action:pan-y}
+button,.row,.rrow,.qrow{touch-action:manipulation} /* v243 點選不等待雙擊縮放判定 */ /* 垂直滑動放行捲頁，水平才給游標（方向鎖定見 bindCursor/bindKCursor） */
 .chart-wrap{position:relative}
 .cursor-tip{position:absolute;top:8px;z-index:15;background:var(--tipbg);border:1px solid var(--tipline);border-radius:8px;padding:7px 10px;font-size:calc(12.5px*var(--fs));line-height:1.55;pointer-events:none;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.45)}
 #cvPrice{height:260px}#cvBig,#cvRetail{height:90px}#cvInd{height:110px}
@@ -6169,12 +6170,12 @@ async function loadStockNews(force) {
     if (e && e.data && e.data.items) cached = stockNewsCache[code] = {items:e.data.items, updatedAt:e.ts}; }
   if (!force && cached && Date.now() - cached.updatedAt < 600000) {
     S.stockNews = {code, items: cached.items, loading: false, updatedAt: cached.updatedAt, err: ""};
-    renderStockBody(); return;
+    scheduleStockBodyRender(); return;
   }
   if (!force && N.loading && N.code === code) { stockNewsSeq--; return; }
   S.stockNews = {code, items: cached ? cached.items : (N.code === code ? N.items : []),
     loading: true, updatedAt: cached ? cached.updatedAt : null, err: ""};
-  renderStockBody();
+  scheduleStockBodyRender();
   try {
     const {items, errs} = await fetchStockNews(stock);
     if (stale()) return; // 已離開/切換個股，丟棄
@@ -6195,7 +6196,7 @@ async function loadStockNews(force) {
         err: "個股新聞抓取失敗：" + (e.message || e) +
           (S.stockNews.items.length ? "，以下為上次資料" : "")};
   }
-  if (!stale()) renderStockBody();
+  if (!stale()) scheduleStockBodyRender();
 }
 
 /* ============ 個股分時圖下方分頁（資產v91）：討論｜五檔｜分時｜大戶散戶｜價量 ============
@@ -6985,7 +6986,7 @@ async function loadFundCards() {
     catch(e) { F.err[kind] = String(e.message || e) + (F[kind] ? "（以下為快取）" : "");
       F[kind] = F[kind] || []; }
     F.loading[kind] = false;
-    if (S.stock && S.stock.code === stock.code) renderStockBody();
+    if (S.stock && S.stock.code === stock.code) scheduleStockBodyRender();
   };
   run("inst", () => fundDaySeries("inst", stock, 20, d => fetchInstHoldDay(stock, d)));
   run("margin", () => fundDaySeries("margin", stock, 20, d => fetchMarginDay(stock, d)));
@@ -9723,7 +9724,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 242; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 243; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -11785,6 +11786,22 @@ function scheduleKRefresh() {
 }
 
 /* ============ stock page ============ */
+/* v243 點選個股立刻進入：openStock 只做一次 render（快取/骨架首幀），
+   背景載入延到首幀 paint 後才啟動；各 loader 的同步 renderStockBody
+   改合併排程（同一任務多次呼叫只重建一次），避免點擊任務內連續
+   整頁 innerHTML 重建＋三張 canvas 重畫擋住首幀（實機約等1秒）。 */
+let _stockBodyRenderQueued = false;
+function scheduleStockBodyRender() {
+  if (_stockBodyRenderQueued) return;
+  _stockBodyRenderQueued = true;
+  setTimeout(() => { _stockBodyRenderQueued = false;
+    if (S.stock) renderStockBody(); }, 0);
+}
+function afterPaint(fn) {
+  if (typeof requestAnimationFrame === "function")
+    requestAnimationFrame(() => setTimeout(fn, 0));
+  else setTimeout(fn, 0);
+}
 function openStock(code) {
   const r = S.inst && S.inst.byCode[code];
   const c = S.custom.find(x => x.code === code);
@@ -11806,12 +11823,16 @@ function openStock(code) {
   S.stockDiscuss = {code, sort: S.stockDiscuss.sort || "latest", items: [], loading: false, updatedAt: null, err: ""};
   S.stockNews = {code, items: [], loading: false, updatedAt: null, err: ""};
   render(); scrollPageTop();
-  fugleWsStart(code); // v212 WS只給當前股
-  loadStockData();
-  loadStockFut(code);
-  loadBranch(code, false);
-  loadStockNews(false);
-  loadFundCards();
+  const _enterSeq = stockSeq;
+  afterPaint(() => { // 首幀先上畫面，背景更新隨後（快速返回/切股不誤啟動）
+    if (stockSeq !== _enterSeq || !S.stock || S.stock.code !== code) return;
+    fugleWsStart(code); // v212 WS只給當前股
+    loadStockData();
+    loadStockFut(code);
+    loadBranch(code, false);
+    loadStockNews(false);
+    loadFundCards();
+  });
 }
 function closeStock() {
   stockSeq++; periodSeq++; discussSeq++; bookSeq++; stockNewsSeq++;
@@ -11981,7 +12002,7 @@ async function loadStockData(force) {
             setStockMsg("快取 " + fugleCacheClock(yc.cachedAt).slice(0,5) + " 先顯示（Yahoo推估），富果更新中…"); } }
       }
       if (!S.intraday) setStockMsg("富果逐筆載入中…（首次回補全日可能需要一點時間）");
-      renderStockBody();
+      scheduleStockBodyRender();
       const data = await loadFugleIntraday(stock.code, (pages, n, note) => {
         if (!stale()) setStockMsg(note || ("富果逐筆回補中…第 " + pages + " 批，約 " + fmt(n) + " 筆"));
       }, force ? {force: true, seq} : {seq});
@@ -11990,7 +12011,7 @@ async function loadStockData(force) {
       S.intraday = mg.data; S._intradayChanged = mg.changed;
     } else {
       setStockMsg("分時載入中…（未設定富果 Key，使用量價推估版）");
-      renderStockBody();
+      scheduleStockBodyRender();
       const data = await loadIntradayFallback(stock, force);
       if (stale()) return;
       const mg2 = mergeIntradayBundle(S.intraday, data);
@@ -12165,7 +12186,7 @@ async function loadStockFut(code) {
     S.stockFut = {code, data: S.stockFut.data, loading: false,
       err: String(e && e.message || e) + (S.stockFut.data ? "（以下為快取）" : "")};
   }
-  renderStockBody();
+  scheduleStockBodyRender();
 }
 let customFutLoading = false;
 async function loadCustomFut() { // 自訂清單基差小標：逐檔抓盤後（快取10分鐘）
@@ -12470,21 +12491,21 @@ async function loadBranch(code, force) {
     S.branch = {code, data: cached ? cached.data : null, loading: true,
       updatedAt: cached ? cached.ts : null, err: "", cachedLabel: cached ? swrLabel(cached) : ""};
   else { B.loading = true; }
-  if (S.stock && S.stock.code === code) renderStockBody();
+  if (S.stock && S.stock.code === code) scheduleStockBodyRender();
   try {
     const d = await branchFetch(code);
     d.hist = branchHistSave(code, d);
     swrStore("branch_" + code, d, "最近交易日盤後");
     if (seq === branchSeq && S.branch.code === code) {
       S.branch = {code, data: d, loading: false, updatedAt: Date.now(), err: "", cachedLabel: ""};
-      if (S.stock && S.stock.code === code) renderStockBody();
+      if (S.stock && S.stock.code === code) scheduleStockBodyRender();
     }
     return d;
   } catch(e) {
     if (seq === branchSeq && S.branch.code === code) {
       S.branch.loading = false;
       S.branch.err = String(e && e.message || e) + (S.branch.data ? "，以下為快取" : "");
-      if (S.stock && S.stock.code === code) renderStockBody();
+      if (S.stock && S.stock.code === code) scheduleStockBodyRender();
     }
     return S.branch.data;
   }
