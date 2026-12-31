@@ -4107,13 +4107,31 @@ async function fetchFutunnTwn() {
 }
 // 富台指主備援：HiStock 主（快、即時）、失敗自動切富途（延遲10分、標來源）；
 // 整體60秒快取，兩來源都失敗退當天快取標時間（extCached），不假造。
+function twnQuoteDayDiff(q, refDate) { // v247 報價更新日與 refDate(台北Date)差幾天；無日期回 null
+  const m = q && q.updated && String(q.updated).match(/(\d{1,2})\/(\d{1,2})/);
+  if (!m) return null;
+  const now = refDate || new Date(Date.now() + 8 * 3600 * 1000);
+  let y = now.getUTCFullYear();
+  let d = Date.UTC(y, +m[1] - 1, +m[2]);
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  if (d - today > 180 * 86400000) d = Date.UTC(y - 1, +m[1] - 1, +m[2]); // 跨年
+  return Math.round((today - d) / 86400000);
+}
 async function fetchTwnQuote(force) {
   return extCached("twn", "SGX", 60000, async () => {
-    try { return await fetchHistockTwn(); }
-    catch(e1) {
-      try { return await fetchFutunnTwn(); }
-      catch(e2) { throw new Error("富台指抓取失敗（HiStock：" + e1.message + "；富途：" + e2.message + "）"); }
+    let q = null, e1 = null;
+    try { q = await fetchHistockTwn(); } catch(e) { e1 = e; }
+    // v247：HiStock 回舊頁（更新日落後>1天，如12/31回12/28基準3182）
+    // 不可拿舊基準配 UDF 新價格算漲跌，改試富途取較新者
+    if (!q || (twnQuoteDayDiff(q) != null && twnQuoteDayDiff(q) > 1)) {
+      try { const f = await fetchFutunnTwn();
+        if (!q || (twnQuoteDayDiff(f) != null &&
+            (twnQuoteDayDiff(q) == null || twnQuoteDayDiff(f) < twnQuoteDayDiff(q)))) return f;
+      } catch(e2) { if (!q) throw new Error("富台指抓取失敗（HiStock：" +
+        (e1 ? e1.message : "舊資料") + "；富途：" + e2.message + "）"); }
     }
+    if (twnQuoteDayDiff(q) != null && twnQuoteDayDiff(q) > 1) q._staleQuote = true;
+    return q;
   }, force ? {force: true, seq} : {seq});
 }
 function twnSrcLabel(q) {
@@ -7842,13 +7860,20 @@ function twnSessionOf(tSec) { // 富台指時段：日盤08:45–13:45／電子�
     return {start: dayStart - 86400 + 840 * 60, axis: {startClock: 840, span: 915}, label: "電子盤"};
   return null; // 休市間隔（05:15–08:45、13:45–14:00）
 }
+function twnRefForBars(bars, quote) { // v247 基準新鮮度：報價更新日落後 bars 末日>1天不用舊基準
+  if (!quote || quote.ref == null) return null;
+  if (!bars || !bars.length) return quote._staleQuote ? null : quote.ref;
+  const lastD = new Date((bars[bars.length - 1].t + 8 * 3600) * 1000);
+  const diff = twnQuoteDayDiff(quote, lastD);
+  return (diff != null && diff > 1) ? null : quote.ref;
+}
 function twnSessionQuotes(bars, quote) { // v203 UDF bars 拆最近日盤/電子盤兩列（同基準 quote.ref）
   const mins = aggregateMinuteBars(bars);
   const last = {};
   for (const b of mins) { const ss = twnSessionOf(b.t); if (ss) last[ss.label] = {b, ss}; }
   const mk = label => {
     const e = last[label]; if (!e) return null;
-    const price = e.b.c, ref = quote && quote.ref != null ? quote.ref : null;
+    const price = e.b.c, ref = twnRefForBars(bars, quote);
     const d = new Date((e.b.t + 8 * 3600) * 1000);
     return {price, ref, chg: ref != null ? price - ref : null,
       pct: ref ? (price / ref - 1) * 100 : null,
@@ -7880,7 +7905,7 @@ function twnIntradayFromBars(bars, quote, wantLabel) {
   });
   const sd = new Date((sess.start + 8 * 3600) * 1000);
   const date = sd.getUTCFullYear() + "-" + pad(sd.getUTCMonth() + 1) + "-" + pad(sd.getUTCDate());
-  const ref = quote && quote.ref != null ? quote.ref : inSess[0].o;
+  const ref = twnRefForBars(bars, quote) != null ? twnRefForBars(bars, quote) : inSess[0].o;
   return {points, pointsDate: date, axis: sess.axis, ref, refPrice: ref,
     price: points[points.length - 1].close, date: date + " " + sess.label,
     totalVolume: quote && quote.vol != null ? quote.vol
@@ -8317,7 +8342,10 @@ async function loadMarket(force) {
     else if (!M.orders) errs.push("委買委賣統計抓取失敗");
     if (ind.status === "fulfilled" && ind.value) M.sub = ind.value;
     if (twn.status === "fulfilled" && twn.value) M.twn = twn.value;
-    else if (!M.twn) errs.push("富台指抓取失敗");
+    else { // v247 抓取失敗且本機舊報價已過期：清掉不拿舊基準配新價格
+      if (M.twn && twnQuoteDayDiff(M.twn) != null && twnQuoteDayDiff(M.twn) > 1) M.twn = null;
+      errs.push("富台指報價抓取失敗" + (M.twn ? "（以下為上次報價）" : "（基準暫無）"));
+    }
     // v203 富台指拆日盤/電子盤兩列：UDF bars 最近兩時段收盤、同基準；
     // UDF 失敗時只把即時報價放目前時段列，另一列不拿同值冒充。
     if (twnUdf.status === "fulfilled" && twnUdf.value && twnUdf.value.bars) {
@@ -8731,7 +8759,10 @@ function renderMarket() {
       sess.rowId === "txfnight" ? M.idx.txfnight : (M.idx.txf || M.txf), 0, sess.rowId) +
     mktRow("新加坡富台指", M.twnDay, 1, "twn") +
     mktRow("新加坡富台指電子盤", M.twnNight, 1, "twnnight") +
-    (M.twn && M.twn.updated ? "<div class=\"dyn-line\" data-dyn=\"1\">新加坡富台指更新 " + esc(M.twn.updated) + "</div>" : "") +
+    ((M.twnDay || M.twnNight) ? "<div class=\"dyn-line\" data-dyn=\"1\">新加坡富台指日盤 " +
+      esc((M.twnDay && M.twnDay.updated) || "--") + "・電子盤 " +
+      esc((M.twnNight && M.twnNight.updated) || "--") +
+      (M.twn && M.twn.updated ? "・報價更新 " + esc(M.twn.updated) : "・報價基準暫無") + "</div>" : "") +
     "<div class=\"small\">資料來源：電子/金融 " + esc((M.sub && M.sub.src) || "暫無") +
     "；新加坡富台指（SGX TWN）日盤08:45–13:45／電子盤14:00–次日05:15，兩列為最近兩時段收盤、同基準，" +
     twnSrcLabel(M.twn) + (M.twn && M.twn.src === "富途" ? "" : "即時") +
@@ -9638,7 +9669,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 246; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 247; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
