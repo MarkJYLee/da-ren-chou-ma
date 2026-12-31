@@ -83,11 +83,12 @@ input[type=text],input[type=password],input[type=search]{width:100%;background:v
 .hd{color:var(--mut);font-size:calc(12px*var(--fs));background:none;border:none;padding:2px 10px;margin:0}
 .code{font-weight:700;font-size:calc(16px*var(--fs))}
 .name{color:var(--mut);font-size:calc(12px*var(--fs));margin-left:5px}
+.row .name{color:var(--tx);font-size:calc(12px*var(--fs));line-height:1.35;white-space:normal;overflow-wrap:anywhere} /* v246 法人/建議列中文名同自訂 .qname .nm */
+.rrow .rname{font-size:calc(12px*var(--fs));line-height:1.35}
 .badge{display:inline-block;font-size:calc(10px*var(--fs));border-radius:4px;padding:1px 5px;margin-left:4px;vertical-align:2px}
 .b-fut{background:var(--accentsoft);color:var(--grn);border:1px solid var(--line)}
 .b-dual{background:var(--accentsoft);color:var(--yel);border:1px solid var(--line)}
 .b-tri{background:var(--accentsoft);color:var(--org);border:1px solid var(--line)}
-.b-rank{background:var(--card2);color:var(--mut)}
 .b-etf{background:var(--accentsoft);color:var(--blu);border:1px solid var(--line)}
 .btn.sm{padding:5px 14px;font-size:calc(13px*var(--fs));border-radius:8px}
 .upd-time{color:var(--mut);font-size:calc(12px*var(--fs));white-space:nowrap}
@@ -487,7 +488,7 @@ a{color:var(--blu)}
 <div id="app"></div>
 <div id="mbar"></div>
 <nav id="tabbar">
-  <button data-tab="advice" class="on" aria-label="今日建議（含法人表）"><span class="tic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.8.7 1 1.5 1 2.5h6c0-1 .2-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg></span><span class="tlb">今日建議</span></button>
+  <button data-tab="advice" class="on" aria-label="今日建議（含法人）"><span class="tic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.8.7 1 1.5 1 2.5h6c0-1 .2-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg></span><span class="tlb">今日建議</span></button>
   <button data-tab="custom"><span class="tic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg></span><span class="tlb">自訂</span></button>
   <button data-tab="market"><span class="tic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18"/><path d="M4 16l4.5-5 3.5 3L17 7"/><path d="M14 7h3v3"/></svg></span><span class="tlb">大盤</span></button>
   <button data-tab="intl"><span class="tic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg></span><span class="tlb">國際</span></button>
@@ -716,7 +717,7 @@ function pwaCard() {
   "font-size:calc(14px*var(--fs));outline:none\"></div>" +
   "<div class=\"flex mt\"><button class=\"btn\" onclick=\"saveCorsProxy()\">儲存代理</button></div>" +
   "<div id=\"proxyMsg\" class=\"small mt\">" + (proxy ? "代理已設定，CORS 受限來源將經代理抓取。" :
-    "尚未設定代理：法人表/籌碼/國際 Yahoo 等可能顯示抓取失敗。") + "</div></div>";
+    "尚未設定代理：法人/籌碼/國際 Yahoo 等可能顯示抓取失敗。") + "</div></div>";
 }
 function saveCorsProxy() {
   const v = $("#corsProxyInput").value.trim();
@@ -1625,7 +1626,7 @@ async function loadInstitutional(force, silent) {
   S.loading = false; render(); if (keepY != null) window.scrollTo(0, keepY);
 }
 /* ============ 法人表/今日建議自動更新（v0.2.53） ============
-   停留法人表/今日建議頁：每5分鐘檢查一次；交易日15:00後、資料日期
+   停留法人/今日建議頁：每5分鐘檢查一次；交易日15:00後、資料日期
    尚未切換到今日時加密為每2分鐘探測證交所 T86 今日資料，公布即
    自動全量換新（法人表與今日建議同步、保留捲動位置），切換後回到
    5分鐘。背景/離開頁面不抓。資料日期已是今日或盤前（昨日期為
@@ -5162,8 +5163,6 @@ function badges(r) {
   if (S.futures[r.code]) h += "<span class=\"badge b-fut\">股期✓</span>";
   if (r.fr && r.tr) h += "<span class=\"badge b-dual\">雙榜</span>";
   if (r.foreign > 0 && r.trust > 0 && r.dealer > 0) h += "<span class=\"badge b-tri\">三大同買</span>";
-  if (r.fr) h += "<span class=\"badge b-rank\">外#" + r.fr + "</span>";
-  if (r.tr) h += "<span class=\"badge b-rank\">投#" + r.tr + "</span>";
   return h;
 }
 function isCustom(code) { return S.custom.some(c => c.code === code); }
@@ -5239,7 +5238,7 @@ function renderRows() {
     (q ? "<div id=\"globalHitsList\"></div>" : "");
   if (q) scheduleGlobalSearch(q, "globalHitsList");
 }
-const ADVICE_SUBTABS = [["inst", "法人表"], ["list", "建議"], ["pre", "盤前重點"], ["live", "即時新聞"], ["up", "強勢"], ["down", "弱勢"], ["post", "盤後分析"], ["branch", "主力篩選"]]; // v106 法人表首位
+const ADVICE_SUBTABS = [["inst", "法人"], ["list", "建議"], ["pre", "盤前重點"], ["live", "即時新聞"], ["up", "強勢"], ["down", "弱勢"], ["post", "盤後分析"], ["branch", "主力篩選"]]; // v106 法人表首位
 function adviceSubTabsHtml() { // 比照國際內頁 chips 小分頁
   return "<div class=\"chips\">" + ADVICE_SUBTABS.map(([k, t]) =>
     "<button class=\"chip" + (S.adviceSub === k ? " on" : "") +
@@ -9729,7 +9728,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 245; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 246; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -10515,7 +10514,7 @@ function rescueBtnHtml() {
 const CLOUD_HIST_PACKS = ["inst", "index_k", "revenue",
   "intraday_taiex", "intraday_otc", "intraday_txf_day", "intraday_txf_night",
   "chips_night"];
-const CLOUD_HIST_LABEL = {inst: "法人表", index_k: "指數日K", revenue: "月營收",
+const CLOUD_HIST_LABEL = {inst: "法人", index_k: "指數日K", revenue: "月營收",
   intraday_taiex: "加權分時", intraday_otc: "櫃買分時",
   intraday_txf_day: "台指日盤分時", intraday_txf_night: "台指夜盤分時",
   chips_night: "夜盤期權籌碼"};
@@ -10651,7 +10650,7 @@ function cloudHistCard() {
   const line = CLOUD_HIST_PACKS.map(n => CLOUD_HIST_LABEL[n] + "：" +
     (meta[n] ? "資料 " + esc(meta[n].dataDate) + "（" + (meta[n].rows || 0) + " 筆）" : "尚未下載")).join("・");
   return "<div class=\"card\"><b>雲端歷史小包（備援）</b>" +
-    "<div class=\"small\">法人表、指數日K、月營收與加權/櫃買/台指日夜分時備份（各保留最近14個時段）的公開歷史靜態包，開啟後背景比對版本、只下載有變化的包存手機；" +
+    "<div class=\"small\">法人、指數日K、月營收與加權/櫃買/台指日夜分時備份（各保留最近14個時段）的公開歷史靜態包，開啟後背景比對版本、只下載有變化的包存手機；" +
     "官方來源抓不到時當備援並標資料日期，不覆蓋較新資料。只含公開行情，不含自選、設定或 Key。</div>" +
     "<div class=\"dyn-line\" data-dyn=\"1\">" + line + "</div>" +
     "<div class=\"flex mt\"><button class=\"btn xs\" onclick=\"cloudHistSyncUI()\">↻ 立即比對同步</button></div>" +
@@ -11221,7 +11220,7 @@ function renderSettings() {
   backupCard() +
   errorLogCard() +
   "<div class=\"card\"><b>資料來源與口徑</b><div class=\"small\">" +
-  "・法人表：證交所 T86＋櫃買中心，外資／投信買超前25合併，排除 ETF 與上市注意／處置股，外資與投信皆未賣超；搜尋與自訂清單可加入 ETF，法人數字為官方資料；停留法人表/今日建議每5分鐘自動檢查、交易日15:00後今日資料未公布前每2分鐘探測、公布即自動換新。<br>" +
+  "・法人：證交所 T86＋櫃買中心，外資／投信買超前25合併，排除 ETF 與上市注意／處置股，外資與投信皆未賣超；搜尋與自訂清單可加入 ETF，法人數字為官方資料；停留法人表/今日建議每5分鐘自動檢查、交易日15:00後今日資料未公布前每2分鐘探測、公布即自動換新。<br>" +
   "・大戶／散戶（富果版）：連續交易逐筆，門檻模式與數值可在上方「大戶門檻」自訂（目前值顯示在該卡），方向看成交價碰 bid/ask；開盤與收盤競價彙總筆不計入累計、競價量另外標示，但計入價格、量與均價。<br>" +
   "・推估版：Yahoo 1分K 延遲約20分鐘，分鐘量達當日中位數2倍歸大戶推估，非真實逐筆。<br>" +
   "・K線：Yahoo Finance（分K延遲約20分鐘），雙指可縮放、雙擊重置。<br>" +
@@ -15771,8 +15770,8 @@ function pageFootNote() {
   if (S.stock || S.intlStock) return "";
   let t = "";
   if (S.tab === "advice") {
-    t = "法人表・雙榜＋三大同買優先・籌碼觀察、非買賣建議";
-    const sub = {inst: "法人表・外資／投信買超前25合併・排除ETF與注意處置股・外資投信皆未賣超",
+    t = "法人・雙榜＋三大同買優先・籌碼觀察、非買賣建議";
+    const sub = {inst: "法人・外資／投信買超前25合併・排除ETF與注意處置股・外資投信皆未賣超",
       pre: "天氣＋重要新聞＋事件倒數＋盤前要聞・點標題開原文・每60秒自動更新",
       live: "點標題開原文・每60秒自動更新",
       up: "上市櫃普通股即時漲跌幅前20・每60秒自動更新",
@@ -15780,7 +15779,7 @@ function pageFootNote() {
       post: "盤後分析依當日數據規則式自動生成・籌碼觀察、非投資建議",
       branch: "法人買超前段候選（外資/投信買超榜）逐檔抓分點，規則：主力淨買＋法人同買＋買超集中＋單一分點大買＋外資分點買，評分排序。籌碼觀察、非買賣建議。"}[S.adviceSub];
     if (sub) t += "<br>" + sub;
-    if (S.adviceSub === "inst" && S.inst && S.inst.date) t += "<br>法人表日期 " + dateLabel(S.inst.date); // v144 日期移最下方說明
+    if (S.adviceSub === "inst" && S.inst && S.inst.date) t += "<br>法人日期 " + dateLabel(S.inst.date); // v144 日期移最下方說明
     if (S.adviceSub === "list") { if (S.inst) { const n = S.inst.list.filter(r => r.fr && r.tr && r.foreign > 0 && r.trust > 0 && r.dealer > 0).length;
       t += "<br>" + dateLabel(S.inst.date) + "・共 " + n + " 檔同時進外資與投信買超前25，且三大法人同買<br>" + instUpdateNote(); } }
     if (S.adviceSub === "post" && S.postErrNote) t += "<br>" + esc(S.postErrNote);
