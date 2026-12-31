@@ -513,8 +513,8 @@ window.__httpCb = (id, status, len) => {
   let body = "";
   try {
     for (let off = 0; off < len; off += 32768) body += Native.httpChunk(id, off, 32768);
-    Native.httpDone(id);
   } catch(e) { body = ""; status = 0; }
+  finally { try { Native.httpDone(id); } catch(e) {} } // v244 例外也要釋放原生暫存
   p({status, body});
 };
 function httpGet(url, headers) {
@@ -624,7 +624,8 @@ function bigCachePersist(k, v) {
   const e = bigMem.get(k);
   // v218 Gemini P1：IDB 寫入成功才清 dirty，失敗保留供 flush 保底（entry 換新值不清）
   idbOp(os => { if (v) os.put({k, v, ts: e ? e.ts : Date.now(), at: e ? e.at : Date.now()});
-    else os.delete(k); }).then(ok => { if (ok && e && v && e.v === v) e.dirty = false; });
+    else os.delete(k); }).then(ok => { if (ok && e && v && e.v === v) { e.dirty = false;
+    if (e.migrateLegacy) { e.migrateLegacy = false; legacyStoreSet(k, ""); } } }); // v244 遷移成功才清舊 store
 }
 function bigCacheFlushPending() { // v195 IDB 就緒前關 App：dirty 先寫 legacy 保底，init 遷移會接回
   if (idbReady || idbFailed) return;
@@ -835,15 +836,15 @@ async function initBigCache() {
       if (!lv) continue;
       const cur = bigMem.get(k);
       if (!cur || cur.legacy) {
-        bigMem.set(k, {v: lv, ts: now, at: now, dirty: true});
+        // v244 舊值先保留，IDB 寫入成功後才清（bigCachePersist），失敗不遺失
+        bigMem.set(k, {v: lv, ts: now, at: now, dirty: true, migrateLegacy: true});
         migrated++;
-      }
-      legacyStoreSet(k, "");
+      } else legacyStoreSet(k, ""); // IDB 已有較新者，舊值可清
     }
     idbReady = true;
     bigMemEvict(null); // v195 載入後先控記憶體
     // flush 載入期間的 dirty 寫入（含遷移）
-    for (const [k, e] of bigMem) if (e.dirty) { e.dirty = false; bigCachePersist(k, e.v); }
+    for (const [k, e] of [...bigMem]) if (e.dirty) bigCachePersist(k, e.v); // v244 成功才清 dirty
     expandBigCacheCaps();
     try { if (window.__appReady && typeof render === "function") render(); } catch(e) {}
     return true;
@@ -1205,8 +1206,9 @@ function taifexRequest(key, ttl, doFetch) {
   const isEmpty = cached && Array.isArray(cached.data) && !cached.data.length;
   // v176: 舊版空快取 ttl 可達15分鐘（v175前寫入），迄日在未來者
   // 一律只認60秒，否則公布後仍被舊空快取擋住整卡 pending
-  const futureEnd = /queryEndDate=(\d{4}\/\d{2}\/\d{2})/.exec(key);
-  const emptyCap = futureEnd && futureEnd[1] > ymdSlash(taipeiNow()) ? 60000 : null;
+  const futureEnd = /queryEndDate=(\d{4}(?:\/|%2F)\d{2}(?:\/|%2F)\d{2})/i.exec(key); // v244 body 經 encodeURIComponent 斜線為 %2F
+  const futureEndDate = futureEnd ? futureEnd[1].replace(/%2F/gi, "/") : null;
+  const emptyCap = futureEndDate && futureEndDate > ymdSlash(taipeiNow()) ? 60000 : null;
   const forceFloor = isEmpty ? 300000 : 90000;
   let maxAge = taifexForce ? Math.min(cached && (cached.ttl || ttl) || ttl, forceFloor)
     : (cached && (cached.ttl || ttl));
@@ -2201,8 +2203,9 @@ async function loadYahooIntraday(stock, opts) {
   return parseYahooIntraday(res, stock);
 }
 function parseYahooIntraday(res, stock) {
-  const meta = res.meta, ts = res.timestamp || [];
-  const q = res.indicators.quote[0];
+  const meta = (res && res.meta) || {}, ts = (res && res.timestamp) || [];
+  const q = (res && res.indicators && res.indicators.quote && res.indicators.quote[0]) || {}; // v244 可空防護
+  if (!Array.isArray(q.close)) throw new Error("Yahoo Finance 無分時資料");
   let bars = [];
   for (let i = 0; i < ts.length; i++) {
     if (q.close[i] == null) continue;
@@ -3205,7 +3208,9 @@ async function loadCnyesK(stock, period, yahooErr) {
   return bars.slice(-K_BARS);
 }
 function parseKBars(res, interval, volDiv, tzOffSec) {
-  const ts = res.timestamp || [], q = res.indicators.quote[0];
+  const ts = (res && res.timestamp) || [],
+    q = (res && res.indicators && res.indicators.quote && res.indicators.quote[0]) || {}; // v244 可空防護
+  if (!Array.isArray(q.close)) return [];
   const off = tzOffSec != null ? tzOffSec : 8 * 3600;
   const bars = [];
   for (let i = 0; i < ts.length; i++) {
@@ -7120,22 +7125,6 @@ function drawFundCharts() {
       const bals = rows.map(r => isFin ? r.fin : r.short);
       const cv = $("#cvFundMargin");
       drawFundBars("#cvFundMargin", chgs.map(v => v), labels, null, null, fmtInt);
-      if (cv) { // 疊餘額線（獨立縮放）
-        const {ctx, w, h} = {ctx: cv.getContext("2d"), w: cv.clientWidth, h: 150};
-        const vs = bals.filter(v => v != null);
-        if (vs.length) {
-          let lo = Math.min(...vs), hi = Math.max(...vs);
-          const padV = (hi - lo) * 0.15 || 1; lo -= padV; hi += padV;
-          const L = 44, R = 8, T = 14, B = 18, slot = (w - L - R) / rows.length;
-          const Y = v => T + (h - T - B) * (hi - v) / (hi - lo);
-          ctx.strokeStyle = "#f2994a"; ctx.lineWidth = 1.8; ctx.beginPath();
-          let started = false;
-          bals.forEach((v, i) => { if (v == null) return;
-            const x = L + slot * i + slot / 2;
-            if (!started) { ctx.moveTo(x, Y(v)); started = true; } else ctx.lineTo(x, Y(v)); });
-          ctx.stroke();
-        }
-      }
       // 增減柱改紅綠（drawFundBars 預設橘/綠，這裡重畫正值為紅）
       // 以覆蓋方式重繪正柱
       if (cv) {
@@ -7150,6 +7139,22 @@ function drawFundCharts() {
           chgs.forEach((v, i) => { if (v == null || v < 0) return;
             ctx.fillStyle = "#f06a5e";
             ctx.fillRect(L + slot * i + (slot - bw) / 2, Y(v), bw, Math.max(1, Y(0) - Y(v))); });
+        }
+      }
+      if (cv) { // 疊餘額線（獨立縮放；v244 最後畫，不被紅柱蓋住）
+        const {ctx, w, h} = {ctx: cv.getContext("2d"), w: cv.clientWidth, h: 150};
+        const vs = bals.filter(v => v != null);
+        if (vs.length) {
+          let lo = Math.min(...vs), hi = Math.max(...vs);
+          const padV = (hi - lo) * 0.15 || 1; lo -= padV; hi += padV;
+          const L = 44, R = 8, T = 14, B = 18, slot = (w - L - R) / rows.length;
+          const Y = v => T + (h - T - B) * (hi - v) / (hi - lo);
+          ctx.strokeStyle = "#f2994a"; ctx.lineWidth = 1.8; ctx.beginPath();
+          let started = false;
+          bals.forEach((v, i) => { if (v == null) return;
+            const x = L + slot * i + slot / 2;
+            if (!started) { ctx.moveTo(x, Y(v)); started = true; } else ctx.lineTo(x, Y(v)); });
+          ctx.stroke();
         }
       }
     }
@@ -8955,7 +8960,7 @@ function turnoverPct(q, shares) { // 周轉% = 成交量(張)×1000 / 已發行�
   return q.vol * 1000 / shares * 100;
 }
 function parseAvgVolYahoo(res, today) { // Yahoo 日K：近5個已完成交易日均量（張），排除今日與零量日
-  const ts = (res && res.timestamp) || [], q = res && res.indicators && res.indicators.quote[0];
+  const ts = (res && res.timestamp) || [], q = res && res.indicators && res.indicators.quote && res.indicators.quote[0]; // v244
   if (!q || !q.volume) return null;
   const vols = [];
   for (let i = 0; i < ts.length; i++) {
@@ -9633,8 +9638,8 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    apkUrl 可為 .apk 直連或 .apk.b64（base64 文字，原生下載後解碼，
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
-const APP_VERSION_CODE = 132, APP_VERSION_NAME = "0.3.25";
-const ASSET_VERSION = 243; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
+const ASSET_VERSION = 244; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -12748,7 +12753,9 @@ async function fugleGetPath(path, opts) { // stock/futopt 共用，走當天暫�
   return fugleCached(path, () => fugleFetch(path), opts);
 }
 function parseMbarYahoo(res) { // ^TWII 1分K → 最後交易日 points（量為0，均價=分鐘均價）
-  const meta = res.meta, ts = res.timestamp || [], q = res.indicators.quote[0];
+  const meta = (res && res.meta) || {}, ts = (res && res.timestamp) || [],
+    q = (res && res.indicators && res.indicators.quote && res.indicators.quote[0]) || {}; // v244 可空防護
+  if (!Array.isArray(q.close)) return {points: [], ref: null, refPrice: null, yahoo: true, price: meta.regularMarketPrice, date: ""};
   let bars = [];
   for (let i = 0; i < ts.length; i++) {
     if (q.close[i] == null) continue;

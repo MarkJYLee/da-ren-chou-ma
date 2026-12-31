@@ -28,8 +28,8 @@ const https = require("https");
 const zlib = require("zlib");
 const crypto = require("crypto");
 
-const BUILTIN_ASSET_VERSION = 225;
-const SHELL_VERSION = 6;
+const BUILTIN_ASSET_VERSION = 244;
+const SHELL_VERSION = 7;
 const DESKTOP_VERSION_NAME = "Windows v" + SHELL_VERSION;
 /* appVersion 版號刻意高於手機 versionCode：桌面版不裝 APK，
  * 檢查更新只會提示介面熱更新，不會誤觸下載安裝套件。 */
@@ -278,7 +278,7 @@ function fetchChecked(url, method, headers, payload, allowFn, timeoutMs,
           if (!allowFn(next)) { reject(new Error("blocked redirect")); return; }
           if (new URL(next).hostname !== u.hostname) {
             for (const k of Object.keys(headers))
-              if (/^(authorization|cookie)$/i.test(k)) delete headers[k];
+              if (/^(authorization|cookie|x-api-key)$/i.test(k)) delete headers[k]; // 殼v7 跨主機一併清 x-api-key
           }
           if (status === 303) { method = "GET"; payload = null; }
           current = next; hops++;
@@ -519,7 +519,8 @@ function closeVerify(state, msg) {
   if (verifyDone) return;
   verifyDone = true;
   if (verifyTimer) { clearInterval(verifyTimer); verifyTimer = null; }
-  try { session.defaultSession.webRequest.onBeforeRequest(null); } catch (e) {} // v210 清驗證攔截器
+  // 殼v7 只清驗證窗專屬 session 的攔截器，不動 defaultSession 全域攔截器
+  try { session.fromPartition("persist:taifex-verify").webRequest.onBeforeRequest(null); } catch (e) {}
   const w = verifyWin; verifyWin = null;
   if (w && !w.isDestroyed()) w.close();
   evalJs("window.__taifexVerifyCb && window.__taifexVerifyCb(" +
@@ -540,6 +541,7 @@ function openTaifexVerify(start, end) {
     parent: mainWin || undefined, autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true, nodeIntegration: false, sandbox: true,
+      session: session.fromPartition("persist:taifex-verify"), // 殼v7 專屬 session，攔截器不影響主視窗
       // 刻意不掛 preload：驗證窗沒有 Native 橋接，拿不到 Key/設定
     },
   });
