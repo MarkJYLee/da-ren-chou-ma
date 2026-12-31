@@ -4149,11 +4149,19 @@ function parseHistockTwn(html) {
     dateLabel: upd ? upd[1].split(" ")[1] : "", src: "HiStock"};
 }
 async function fetchHistockTwn() {
-  const r = await httpGet("https://histock.tw/index-tw/TWN");
-  if (r.status !== 200) { const e = new Error("HiStock HTTP " + r.status); e.code = r.status; throw e; }
-  const q = parseHistockTwn(r.body);
-  if (!q) throw new Error("HiStock 富台指解析失敗");
-  return q;
+  // v248：頁面約700KB偶發逾時/舊頁，失敗或解析不到重試一次加時間戳破快取
+  let lastErr = null;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await httpGet("https://histock.tw/index-tw/TWN" +
+        (i ? "?_t=" + Date.now() : ""));
+      if (r.status !== 200) { const e = new Error("HiStock HTTP " + r.status); e.code = r.status; throw e; }
+      const q = parseHistockTwn(r.body);
+      if (!q) throw new Error("HiStock 富台指解析失敗");
+      return q;
+    } catch(e) { lastErr = e; if (e.code === 403) break; }
+  }
+  throw lastErr;
 }
 // 富途備援（使用者提供 futunn.com/hk/futures/TWNMAIN-SG）：2026/12/24 00:47
 // 實測比較——HiStock 約1.3秒穩定、707KB、更新時間為當下分鐘（即時）；
@@ -4524,8 +4532,16 @@ async function loadIntl(force) {
       await overlayNaverJpKr(rows, sub, force).catch(() => {}); // v110 Naver日延遲15/韓即時，失敗保留Yahoo
     if (sub === "匯率與商品") await fetchShipping(rows).catch(() => {});
     if (sub === "指數" || sub === "大盤") {
-      try { rows["HISTOCK:TWN"] = await fetchTwnQuote(force); }
-      catch(e) { if (!rows["HISTOCK:TWN"]) rows["HISTOCK:TWN"] = null; }
+      try { const _q = await fetchTwnQuote(force);
+        if (_q && twnQuoteDayDiff(_q) != null && twnQuoteDayDiff(_q) > 1)
+          throw new Error("富台指報價過期");
+        rows["HISTOCK:TWN"] = _q; }
+      catch(e) { // v248 報價失敗/過期改UDF推導，不顯示舊漲跌
+        try { const [_u, _d] = await Promise.all([fetchHistockUdf("TWN", "1"),
+            fetchHistockUdf("TWN", "D").catch(() => null)]);
+          rows["HISTOCK:TWN"] = twnDerivedQuote(_u.bars, _d && _d.bars) ||
+            rows["HISTOCK:TWN"] || null;
+        } catch(e2) { if (!rows["HISTOCK:TWN"]) rows["HISTOCK:TWN"] = null; } }
     }
     const freshN = Object.keys(fresh).filter(k => fresh[k]).length;
     // 失敗項以快取舊值補齊，不整列變--
@@ -7957,23 +7973,75 @@ function twnRefForBars(bars, quote) { // v247 基準新鮮度：報價更新日�
   const diff = twnQuoteDayDiff(quote, lastD);
   return (diff != null && diff > 1) ? null : quote.ref;
 }
-function twnSessionQuotes(bars, quote) { // v203 UDF bars 拆最近日盤/電子盤兩列（同基準 quote.ref）
+function twnDerivedRefs(bars, dailyBars) { // v248 報價抓不到時由UDF推導基準（寧空白不誤報原則保留）
+  // 日K最後一根close=最近日盤結算、倒數第二根=前一日結算（12/31實測：
+  // 日K 3285/3293.75 對 HiStock 表 12/31收3285▼8.8、12/30收3293.8）。
+  // 夜盤在日盤之後（傍晚）：夜盤基準=當日結算、日盤基準=前日結算；
+  // 日盤進行中：兩列基準同為前日結算（最後一根日K）。
+  const mins = aggregateMinuteBars(bars);
+  const sessMap = {};
+  for (const b of mins) { const ss = twnSessionOf(b.t);
+    if (ss) sessMap[ss.start + ss.label] = {b, ss}; }
+  const sess = Object.values(sessMap).sort((a, b) => a.ss.start - b.ss.start);
+  const days = sess.filter(x => x.ss.label === "日盤");
+  const nights = sess.filter(x => x.ss.label === "電子盤");
+  const lastDay = days[days.length - 1], lastNight = nights[nights.length - 1];
+  const out = {day: null, night: null, src: ""};
+  const daily = (dailyBars || []).filter(b => b && b.c != null)
+    .sort((a, b) => a.t - b.t);
+  const lastBarT = mins.length ? mins[mins.length - 1].t : 0;
+  if (daily.length >= 2 && lastBarT) {
+    const last = daily[daily.length - 1], prev = daily[daily.length - 2];
+    if (last.t >= lastBarT - 6 * 86400 && last.t <= lastBarT + 2 * 86400) {
+      if (lastNight && lastDay && lastNight.ss.start > lastDay.ss.start) {
+        out.night = last.c; out.day = prev.c;
+      } else { out.day = last.c; out.night = last.c; }
+      out.src = "UDF日K結算";
+      return out;
+    }
+  }
+  // 無日K退分時日盤收盤推估（結算與最後成交有小差，明標推估）
+  if (days.length >= 2) out.day = days[days.length - 2].b.c;
+  if (lastNight && lastDay)
+    out.night = lastNight.ss.start > lastDay.ss.start ? lastDay.b.c
+      : (days.length >= 2 ? days[days.length - 2].b.c : null);
+  if (out.day != null || out.night != null) out.src = "UDF分時推估";
+  return out;
+}
+function twnSessionQuotes(bars, quote, dailyBars) { // UDF bars拆最近日盤/電子盤兩列，各自基準
   const mins = aggregateMinuteBars(bars);
   const last = {};
   for (const b of mins) { const ss = twnSessionOf(b.t); if (ss) last[ss.label] = {b, ss}; }
+  const derived = twnDerivedRefs(bars, dailyBars);
+  const quoteRef = twnRefForBars(bars, quote);
+  const lastSess = mins.length ? twnSessionOf(mins[mins.length - 1].t) : null;
   const mk = label => {
     const e = last[label]; if (!e) return null;
-    const price = e.b.c, ref = twnRefForBars(bars, quote);
+    const price = e.b.c;
+    let ref = label === "日盤" ? derived.day : derived.night;
+    let refSrc = ref != null ? derived.src : "";
+    // 新鮮報價基準只覆蓋最近時段列；推導不到時兩列退報價基準（v247行為）
+    if (quoteRef != null && (ref == null || (lastSess && lastSess.label === label))) {
+      ref = quoteRef; refSrc = quote.src || "報價";
+    }
     const d = new Date((e.b.t + 8 * 3600) * 1000);
-    return {price, ref, chg: ref != null ? price - ref : null,
+    return {price, ref, refSrc, chg: ref != null ? price - ref : null,
       pct: ref ? (price / ref - 1) * 100 : null,
       updated: (d.getUTCMonth() + 1) + "/" + d.getUTCDate() + " " +
         pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()),
-      src: "HiStock UDF" + (quote && quote.src === "富途" ? "・基準富途延遲" : "")};
+      src: "HiStock UDF" + (refSrc ? "・基準" + refSrc : "")};
   };
   return {day: mk("日盤"), night: mk("電子盤")};
 }
-function twnIntradayFromBars(bars, quote, wantLabel) {
+function twnDerivedQuote(bars, dailyBars) { // v248 國際頁：報價全失敗時以UDF最近時段列代
+  const sq = twnSessionQuotes(bars, null, dailyBars);
+  const mins = aggregateMinuteBars(bars);
+  const lastSess = mins.length ? twnSessionOf(mins[mins.length - 1].t) : null;
+  const row = lastSess && lastSess.label === "電子盤" ? sq.night : sq.day;
+  if (!row || row.ref == null) return null;
+  return Object.assign({}, row, {src: "HiStock UDF", dateLabel: row.updated.split(" ")[1] || ""});
+}
+function twnIntradayFromBars(bars, quote, wantLabel, dailyBars) {
   const mins = aggregateMinuteBars(bars);
   if (!mins.length) return null;
   let lastBar = mins[mins.length - 1];
@@ -7995,7 +8063,10 @@ function twnIntradayFromBars(bars, quote, wantLabel) {
   });
   const sd = new Date((sess.start + 8 * 3600) * 1000);
   const date = sd.getUTCFullYear() + "-" + pad(sd.getUTCMonth() + 1) + "-" + pad(sd.getUTCDate());
-  const ref = twnRefForBars(bars, quote) != null ? twnRefForBars(bars, quote) : inSess[0].o;
+  const _derived = twnDerivedRefs(bars, dailyBars);
+  const _dRef = sess.label === "日盤" ? _derived.day : _derived.night;
+  const _qRef = twnRefForBars(bars, quote);
+  const ref = _qRef != null ? _qRef : (_dRef != null ? _dRef : inSess[0].o);
   return {points, pointsDate: date, axis: sess.axis, ref, refPrice: ref,
     price: points[points.length - 1].close, date: date + " " + sess.label,
     totalVolume: quote && quote.vol != null ? quote.vol
@@ -8004,10 +8075,11 @@ function twnIntradayFromBars(bars, quote, wantLabel) {
       "・" + sess.label};
 }
 async function loadTwnIntraday(wantLabel) {
-  const [udf, quote] = await Promise.all([
+  const [udf, quote, daily] = await Promise.all([
     fetchHistockUdf("TWN", "1"),
-    fetchTwnQuote(false).catch(() => null)]);
-  const d = twnIntradayFromBars(udf.bars, quote, wantLabel);
+    fetchTwnQuote(false).catch(() => null),
+    fetchHistockUdf("TWN", "D").catch(() => null)]);
+  const d = twnIntradayFromBars(udf.bars, quote, wantLabel, daily && daily.bars);
   if (!d) throw new Error("富台指分時暫無資料（HiStock UDF 無最近時段bars），可切K線");
   if (udf._cacheStale) d.src += "・本機快取 " + fugleCacheClock(udf._cacheTs);
   return d;
@@ -8386,7 +8458,7 @@ async function loadMarket(force) {
   try {
     if (!S.inst) await loadInstitutional(false, true);
     ensureShares(); ensureIndustry();
-    const [idx, fut, quotes, orders, ind, twn, twnUdf] = await Promise.allSettled([
+    const [idx, fut, quotes, orders, ind, twn, twnUdf, twnDaily] = await Promise.allSettled([
       Promise.allSettled([loadMbarTaiex(), loadMbarOtc(), loadMbarFugleFut(true)]),
       loadMbarFugleFut(false),
       fetchMovers(),
@@ -8394,7 +8466,8 @@ async function loadMarket(force) {
         .then(r => r.status === 200 ? parseMi5minsOrders(JSON.parse(r.body)) : null),
       loadMktSubIndices(),
       fetchTwnQuote(force),
-      fetchHistockUdf("TWN", "1")
+      fetchHistockUdf("TWN", "1"),
+      fetchHistockUdf("TWN", "D")
     ]);
     const errs = [];
     if (idx.status === "fulfilled") {
@@ -8431,15 +8504,18 @@ async function loadMarket(force) {
     if (orders.status === "fulfilled" && orders.value) M.orders = orders.value;
     else if (!M.orders) errs.push("委買委賣統計抓取失敗");
     if (ind.status === "fulfilled" && ind.value) M.sub = ind.value;
+    M.twnErr = "";
     if (twn.status === "fulfilled" && twn.value) M.twn = twn.value;
-    else { // v247 抓取失敗且本機舊報價已過期：清掉不拿舊基準配新價格
+    else { // v247/v248 抓取失敗清過期舊報價；基準改UDF推導，不上頂部橫幅
       if (M.twn && twnQuoteDayDiff(M.twn) != null && twnQuoteDayDiff(M.twn) > 1) M.twn = null;
-      errs.push("富台指報價抓取失敗" + (M.twn ? "（以下為上次報價）" : "（基準暫無）"));
+      M.twnErr = "富台指報價抓取失敗" + (M.twn ? "（以下為上次報價）" : "（基準改UDF推導）");
     }
+    if (M.twn && M.twn._staleQuote) M.twnErr = "富台指報價為舊資料，基準改UDF推導";
     // v203 富台指拆日盤/電子盤兩列：UDF bars 最近兩時段收盤、同基準；
     // UDF 失敗時只把即時報價放目前時段列，另一列不拿同值冒充。
     if (twnUdf.status === "fulfilled" && twnUdf.value && twnUdf.value.bars) {
-      const sq = twnSessionQuotes(twnUdf.value.bars, M.twn);
+      const sq = twnSessionQuotes(twnUdf.value.bars, M.twn,
+        twnDaily.status === "fulfilled" && twnDaily.value ? twnDaily.value.bars : null);
       if (sq.day) M.twnDay = sq.day;
       if (sq.night) M.twnNight = sq.night;
       if (twnUdf.value._cacheStale) {
@@ -8852,9 +8928,13 @@ function renderMarket() {
     ((M.twnDay || M.twnNight) ? "<div class=\"dyn-line\" data-dyn=\"1\">新加坡富台指日盤 " +
       esc((M.twnDay && M.twnDay.updated) || "--") + "・電子盤 " +
       esc((M.twnNight && M.twnNight.updated) || "--") +
-      (M.twn && M.twn.updated ? "・報價更新 " + esc(M.twn.updated) : "・報價基準暫無") + "</div>" : "") +
+      (M.twn && M.twn.updated && !M.twn._staleQuote ? "・報價更新 " + esc(M.twn.updated)
+        : ((M.twnNight && M.twnNight.refSrc) || (M.twnDay && M.twnDay.refSrc)
+          ? "・基準" + esc((M.twnNight && M.twnNight.refSrc) || M.twnDay.refSrc)
+          : "・報價基準暫無")) + "</div>" +
+      (M.twnErr ? "<div class=\"small\" style=\"color:var(--org)\">" + esc(M.twnErr) + "</div>" : "") : "") +
     "<div class=\"small\">資料來源：電子/金融 " + esc((M.sub && M.sub.src) || "暫無") +
-    "；新加坡富台指（SGX TWN）日盤08:45–13:45／電子盤14:00–次日05:15，兩列為最近兩時段收盤、同基準，" +
+    "；新加坡富台指（SGX TWN）日盤08:45–13:45／電子盤14:00–次日05:15，兩列為最近兩時段收盤、各自基準，" +
     twnSrcLabel(M.twn) + (M.twn && M.twn.src === "富途" ? "" : "即時") +
     "＋HiStock UDF分時。卡三依交易時段對調（日盤台股期貨／夜盤台股電子盤），點列看另一時段分時與K線。</div></div>";
   // 貢獻排行
@@ -9759,7 +9839,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 247; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 248; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
