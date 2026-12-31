@@ -9749,7 +9749,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 248; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 249; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -12398,7 +12398,7 @@ function analyzeBranchStreak(code, f, snapOpt) { // 純判定：足天數且最�
 function renderBranchFilterCard() {
   const f = branchFilter();
   let h = "<div class=\"card\"><b>特定分點條件</b>" +
-    "<div class=\"small mt\">勾選分點後，主力掃描只保留符合條件標的（分點僅買/賣超前10可見，未進前10視為未命中）。設定存本機。</div>" +
+    "<div class=\"small mt\">勾選分點後，主力掃描只保留符合條件標的（分點僅買/賣超前15可見，未進前15視為未命中）。設定存本機。</div>" +
     "<div class=\"mt\"><input type=\"search\" placeholder=\"搜尋常用分點\" value=\"" + esc(S.branchQuery || "") +
     "\" oninput=\"S.branchQuery=this.value;updateBranchPresetList()\"></div>" +
     "<div class=\"chips\" id=\"branchPresetList\">" + branchPresetChipsHtml() + "</div>";
@@ -12415,7 +12415,7 @@ function renderBranchFilterCard() {
   // v106 連續天數條件
   h += "<div class=\"mt\" style=\"border-top:1px dashed var(--line);padding-top:10px\">" +
     "<b>連續買超／賣超天數</b>" +
-    "<div class=\"small mt\">以本機每日累積分點快照計算（掃描或開啟個股分點時保存當日）；累積天數不足會明示、不假造。HiStock 每日僅提供買/賣超前10分點，未進前10當日視為未命中。</div>" +
+    "<div class=\"small mt\">以本機每日累積分點快照計算（掃描或開啟個股分點時保存當日）；累積天數不足會明示、不假造。HiStock 每日僅提供買/賣超前15分點，未進前15當日視為未命中。</div>" +
     "<div class=\"chips\"><button class=\"chip" + (f.streakOn ? " on" : "") + "\" onclick=\"setBranchStreak({streakOn:" + (!f.streakOn) + "})\">" +
     (f.streakOn ? "✓ 連續天數條件啟用" : "啟用連續天數條件") + "</button></div>";
   if (f.streakOn) {
@@ -12437,6 +12437,37 @@ function renderBranchFilterCard() {
 }
 function parseHistockBranch(html) {
   if (!html || !html.includes("分點買賣日報")) return null;
+  // v249 HiStock 改版（2026/12/31 實測）：?tab=chip 頁分點表改為賣超/買超
+  // 兩張表（券商名稱/賣超或買超/均價，前15），舊 tbChip 單表已消失。
+  // 新表只有淨額與均價，無買張/賣張，buy/sell 欄留 null 不假造。
+  const segNew = html.slice(html.indexOf("分點買賣日報"));
+  const numNew = x => { const v = parseFloat(String(x).replace(/<[^>]+>/g, "").replace(/,/g, "").trim()); return isFinite(v) ? v : null; };
+  const tablesNew = [...segNew.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/g)].slice(0, 8);
+  const buyNew = [], sellNew = [];
+  for (const tm of tablesNew) {
+    const rows = [...tm[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)];
+    if (!rows.length) continue;
+    const hdr = [...rows[0][1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map(x => x[1].replace(/<[^>]+>/g, "").trim());
+    if (hdr[0] !== "券商名稱" || (hdr[1] !== "買超" && hdr[1] !== "賣超")) continue;
+    const dest = hdr[1] === "買超" ? buyNew : sellNew;
+    if (dest.length) continue; // 重複/RWD 表只取第一張
+    if (buyNew.length && sellNew.length) break;
+    for (const rm of rows.slice(1)) {
+      const tds = [...rm[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(x => x[1]);
+      if (tds.length < 3) continue;
+      const name = tds[0].replace(/<[^>]+>/g, "").trim();
+      const rawNet = numNew(tds[1]);
+      const net = rawNet != null && hdr[1] === "賣超" && rawNet > 0 ? -rawNet : rawNet; // 賣超正規化負值
+      const bnoM = tds[0].match(/bno=([0-9A-Za-z]+)/);
+      if (name && net != null) dest.push({name, bno: bnoM ? bnoM[1] : "", buy: null, sell: null, net, avg: numNew(tds[2])});
+    }
+  }
+  if (buyNew.length || sellNew.length) {
+    buyNew.sort((a, b) => (b.net || 0) - (a.net || 0));
+    sellNew.sort((a, b) => (a.net || 0) - (b.net || 0));
+    const dm = segNew.match(/更新時間：(?:<[^>]+>|\s)*(\d{4}\/\d{1,2}\/\d{1,2})/);
+    return {buy: buyNew, sell: sellNew, conc: null, dataDate: dm ? dm[1] : "", topN: 15};
+  }
   const seg = html.slice(html.indexOf("分點買賣日報"));
   const tbl = seg.match(/<table[^>]*tbChip[^>]*>([\s\S]*?)<\/table>/);
   if (!tbl) return null;
@@ -12462,7 +12493,7 @@ function parseHistockBranch(html) {
     const cm = html.slice(ci, ci + 6000).match(/(\d{4}\/\d{2}\/\d{2})\s*<\/td>\s*<td[^>]*>\s*([\d.]+)%\s*<\/td>\s*<td[^>]*>\s*([\d.]+)%\s*<\/td>\s*<td[^>]*>\s*([\d.]+)%/);
     if (cm) conc = {date: cm[1], total: parseFloat(cm[2]), foreign: parseFloat(cm[3]), big: parseFloat(cm[4])};
   }
-  return {buy, sell, conc};
+  return {buy, sell, conc, dataDate: "", topN: 10};
 }
 function analyzeBranch(d) {
   if (!d) return null;
@@ -12479,11 +12510,13 @@ function analyzeBranch(d) {
 let branchQueue = Promise.resolve(), branchSeq = 0;
 function branchFetch(code) { // 串行＋間隔，避免連打 HiStock 被擋
   const job = branchQueue.then(async () => {
-    const r = await httpGet("https://histock.tw/stock/" + encodeURIComponent(code));
+    const r = await httpGet("https://histock.tw/stock/" + encodeURIComponent(code) + "?tab=chip");
     await new Promise(res => setTimeout(res, 400));
     if (r.status !== 200) throw new Error("HiStock HTTP " + r.status);
     const d = parseHistockBranch(r.body);
-    if (!d) throw new Error("分點表解析不到（來源版面可能變更）");
+    if (!d) throw new Error(r.body && r.body.includes("分點買賣日報")
+      ? "分點資料尚未公布或解析不到，請稍後再試"
+      : "此標的無分點資料（ETF 等可能無分點日報）");
     return d;
   });
   branchQueue = job.catch(() => {});
@@ -12558,8 +12591,8 @@ function renderBranchCard(s) {
     const st = a.top1 ? branchStreak(d.hist || {}, a.top1.name) : {days: 0, streak: 0};
     h += "<div class=\"kv mt\">" +
       "<div><span>主力買賣超*</span><b class=\"" + cls(a.mainNet) + "\">" + (a.mainNet > 0 ? "+" : "") + fmt(a.mainNet) + "張</b></div>" +
-      "<div><span>買超前10合計</span><b class=\"pos\">+" + fmt(a.buyNet) + "張</b></div>" +
-      "<div><span>賣超前10合計</span><b class=\"neg\">" + fmt(a.sellNet) + "張</b></div>" +
+      "<div><span>買超前" + (d.topN || 10) + "合計</span><b class=\"pos\">+" + fmt(a.buyNet) + "張</b></div>" +
+      "<div><span>賣超前" + (d.topN || 10) + "合計</span><b class=\"neg\">" + fmt(a.sellNet) + "張</b></div>" +
       "<div><span>買超集中度</span><b>" + (a.top5Share != null ? "前5佔" + Math.round(a.top5Share * 100) + "%" : "--") + "</b></div>" +
       (a.top1 ? "<div><span>第一買超分點</span><b>" + esc(a.top1.name) + " +" + fmt(a.top1.net) + "張</b></div>" : "") +
       "<div><span>外資分點買超</span><b class=\"" + cls(a.foreignBuyNet + a.foreignSellNet) + "\">" +
@@ -12571,7 +12604,7 @@ function renderBranchCard(s) {
       h += "<div class=\"small mt\">" + esc(a.top1.name) + " 連續 " + st.streak + " 個累積交易日進買超前5（本機累積 " + st.days + " 日）</div>";
     const selA = analyzeSelectedBranches(d);
     if (selA.active) h += "<div class=\"small mt\">★ 選定分點：" +
-      selA.hits.map(x => esc(x.sel) + " " + (x.net == null ? "未進前10" : (x.net > 0 ? "+" : "") + fmt(x.net) + "張")).join("・") +
+      selA.hits.map(x => esc(x.sel) + " " + (x.net == null ? "未進前15" : (x.net > 0 ? "+" : "") + fmt(x.net) + "張")).join("・") +
       "｜合計 <b class=\"" + cls(selA.totalNet) + "\">" + (selA.totalNet > 0 ? "+" : "") + fmt(selA.totalNet) + "張</b></div>";
     h += "<div class=\"flex mt\" style=\"align-items:flex-start;gap:10px\">" +
       "<div style=\"flex:1;min-width:0\"><b class=\"pos\">買超分點</b>" + d.buy.map(r => branchRowHtml(r, "buy")).join("") + "</div>" +
@@ -12580,7 +12613,7 @@ function renderBranchCard(s) {
     if (B.cachedLabel) h += "<div class=\"dyn-line\" data-dyn=\"1\">" + esc(B.cachedLabel) + "</div>";
   }
   if (B.updatedAt) h += "<div class=\"dyn-line\" data-dyn=\"1\">抓取 " + fmtClock(new Date(B.updatedAt)) + "</div>";
-  h += "<div class=\"src\">資料來源與口徑：*主力買賣超＝買超前10＋賣超前10淨額（HiStock 分點買賣日報、最近交易日盤後" +
+  h += "<div class=\"src\">資料來源與口徑：*主力買賣超＝買超前" + ((B.data && B.data.topN) || 15) + "＋賣超前" + ((B.data && B.data.topN) || 15) + "淨額（HiStock 分點買賣日報、最近交易日盤後" + (B.data && B.data.dataDate ? "，資料日期 " + B.data.dataDate : "") +
     (d0conc(B) ? "・集中度 " + d0conc(B) + " 週資料" : "") +
     "）。證交所/櫃買日報需驗證碼、FinMind 分點為付費方案，無法自動直連；地緣券商無公開對照不臆測，外資分點依名稱判讀。籌碼觀察、非買賣建議。</div>" +
     "<div class=\"flex mt\" style=\"gap:6px;flex-wrap:wrap\">" +
@@ -12646,7 +12679,7 @@ function renderBranchScan() {
     "<button class=\"btn sm\" onclick=\"runBranchScan()\"" + (SC.loading ? " disabled" : "") + ">" +
     (SC.loading ? "掃描中…" : "▶ 開始主力掃描") + "</button></div>";
   if (SC.err) h += "<div class=\"msg err\">" + esc(SC.err) + "</div>";
-  if (SC.streakNote) h += "<div class=\"msg\">" + esc(SC.streakNote) + "。HiStock 每日僅買/賣超前10，未進前10視為未命中。</div>";
+  if (SC.streakNote) h += "<div class=\"msg\">" + esc(SC.streakNote) + "。HiStock 每日僅買/賣超前15，未進前15視為未命中。</div>";
   if (SC.results.length) {
     h += SC.results.map(x =>
       "<div class=\"card flex\" style=\"justify-content:space-between;gap:8px;cursor:pointer\" onclick=\"openStock('" + escJs(x.code) + "')\">" +
@@ -12654,7 +12687,7 @@ function renderBranchScan() {
       "<div class=\"small\" style=\"white-space:normal;overflow-wrap:anywhere;line-height:1.5\">" +
       esc(x.tags.join("・") || "—") + "</div>" +
       (x.selHits && x.selHits.length ? "<div class=\"small\" style=\"white-space:normal;overflow-wrap:anywhere;line-height:1.5\">★ 命中分點：" +
-        x.selHits.map(y => esc(y.sel) + " " + (y.net == null ? "未進前10" : (y.net > 0 ? "+" : "") + fmt(y.net) + "張")).join("・") + "</div>" : "") +
+        x.selHits.map(y => esc(y.sel) + " " + (y.net == null ? "未進前15" : (y.net > 0 ? "+" : "") + fmt(y.net) + "張")).join("・") + "</div>" : "") +
       (x.streakLabel ? "<div class=\"small\" style=\"white-space:normal;overflow-wrap:anywhere;line-height:1.5\">" + esc(x.streakLabel) + "</div>" : "") +
       "<div class=\"small\" style=\"white-space:normal;overflow-wrap:anywhere;line-height:1.5\">第一買超 " + esc(x.top1) + "</div></div>" +
       "<div style=\"text-align:right;flex:0 0 auto\"><b class=\"" + cls(x.mainNet) + "\">主力" +
