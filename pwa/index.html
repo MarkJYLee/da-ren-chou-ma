@@ -9729,7 +9729,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 244; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 245; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -13934,7 +13934,8 @@ function nextTwTradingDay(d, holSet) {
 function twHolidaySetSync() { // 種子＋本機快取（同步版，供自動更新判斷）
   const set = twHolidaySeed();
   try { const c = JSON.parse(store.get("tw_holidays") || "null");
-    if (c && Array.isArray(c.dates)) c.dates.forEach(d => set.add(d)); } catch(e) {}
+    // v245 舊版快取可能把封關日誤記休市（種子誤判），只認 v2 快取
+    if (c && c.v === 2 && Array.isArray(c.dates)) c.dates.forEach(d => set.add(d)); } catch(e) {}
   return set;
 }
 function isTwTradingDay(d, holSet) {
@@ -13959,26 +13960,30 @@ function batchDateAccept(newDate, oldDate) { // 舊日期不得覆蓋新日期�
 function twHolidaySeed() {
   const set = new Set();
   try { for (const ev of BRIEF_EVENTS)
-    if (ev.text.includes("台股") && ev.text.includes("休市")) set.add(ev.date); } catch(e) {}
+    // v245 同句須「台股…休市」且非「台股…照常開市」；12/31「日韓休市；台股照常」
+    // 舊判法 includes 兩詞誤判封關日休市，日盤卡三變電子盤
+    if (/台股[^；;。]*休市/.test(ev.text) &&
+        !/台股[^；;。]*(照常|開市|開盤)/.test(ev.text)) set.add(ev.date); } catch(e) {}
   return set;
 }
 async function twHolidaySet() {
   const set = twHolidaySetSync();
   let cached = null;
   try { cached = JSON.parse(store.get("tw_holidays") || "null"); } catch(e) {}
-  if (cached && Date.now() - (cached.ts || 0) < 864e5) return set;
+  if (cached && cached.v === 2 && Date.now() - (cached.ts || 0) < 864e5) return set; // v245 舊快取失效重抓
   try {
     const j = await getJson("https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?response=json");
     const dates = [];
     for (const r of (j && j.data) || []) {
       if (!r || !r[0] || !r[1]) continue;
       const name = String(r[1]);
-      if (name.includes("開始交易") || name.includes("最後交易")) continue;
+      if (name.includes("開始交易") || name.includes("最後交易") ||
+          name.includes("照常") || name.includes("開市")) continue; // v245 交易日標記非休市
       dates.push(String(r[0]).slice(0, 10));
     }
     if (dates.length) {
       dates.forEach(d => set.add(d));
-      try { store.set("tw_holidays", JSON.stringify({ts: Date.now(), dates})); } catch(e) {}
+      try { store.set("tw_holidays", JSON.stringify({v: 2, ts: Date.now(), dates})); } catch(e) {}
     }
   } catch(e) { /* 抓不到用快取/種子，探測備援仍可找到歸屬日 */ }
   return set;
