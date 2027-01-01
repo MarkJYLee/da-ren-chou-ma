@@ -5713,16 +5713,15 @@ async function wxLocate() { // -> {places, label}
         const name = [j.city, j.region].filter(Boolean).join("・") || "IP 定位位置";
         const nearSetting = WX_PLACES.some(pl =>
           wxDistKm(j.latitude, j.longitude, pl.lat, pl.lon) <= 15);
-        if (nearSetting)
-          out = {places: wxPlacesAt(j.latitude, j.longitude, name),
-            label: "IP 約略定位（可能不準）・" + name + "・當地與附近"};
-        else // ISP 出口城市與設定地點不一致：不用錯城市天氣，退設定地點
-          out = {places: WX_PLACES,
-            label: "設定地點（IP 約略定位顯示" + name + "，與設定地點不一致，未採用）"};
+        // v255：IP 座標可能落在門檻內卻標錯城市（基隆出口座標近台北），
+        // IP 永遠不取代設定地點三峽/台北，只作標示參考，杜絕錯城市天氣列。
+        out = {places: WX_PLACES, label: nearSetting
+          ? "設定地點三峽／台北（IP 約略定位・" + name + "，僅供參考）・介面 v255"
+          : "設定地點三峽／台北（IP 約略定位顯示" + name + "，與設定地點不一致，未採用）・介面 v255"};
       }
     } catch(e) {}
   }
-  if (!out) return {places: WX_PLACES, label: "設定地點（定位未取得）"}; // fallback 不快取，下次重試定位
+  if (!out) return {places: WX_PLACES, label: "設定地點三峽／台北（定位未取得）・介面 v255"}; // fallback 不快取，下次重試定位
   wxLocCache = {...out, ts: Date.now()};
   return wxLocCache;
 }
@@ -5945,11 +5944,17 @@ async function fetchBrief() {
 }
 async function loadBrief(force) {
   const B = S.brief;
+  if (force) wxLocCache = null; // v255 強制刷新重定位，不吃 30 分鐘舊定位
+  // v255 防舊快取漂白：記憶體若殘留基隆錯城市列先清，不重新標記存回
+  if (B.weather.some(r => r && String(r.name).includes("基隆"))) { B.weather = []; B.wxLoc = ""; }
   if (B.loading) return;
   if (!force && B.updatedAt && Date.now() - B.updatedAt < 300000) return;
   B.loading = true;
   if (!B.weather.length && !B.topNews.length) { const e = swrPeek("brief");
-    if (e && e.data) Object.assign(B, e.data, {loading:true}); }
+    if (e && e.data) { const d = {...e.data};
+      // v255：舊版天氣快取（可能含基隆錯城市）隨版號失效，不先顯示舊列
+      if (d.wxVer !== 255) { d.weather = []; d.wxLoc = ""; }
+      Object.assign(B, d, {loading:true}); } }
   try {
     const {weather, topNews, topNewsNote, econ, twHol, usNews, usIdx, errs} = await fetchBrief();
     if (weather && weather.rows && weather.rows.length) {
@@ -5960,7 +5965,7 @@ async function loadBrief(force) {
     if (usNews && usNews.length) B.usNews = usNews;
     if (usIdx && usIdx.length) B.usIdx = usIdx;
     if ((weather && weather.rows && weather.rows.length) || (topNews && topNews.length) || econ) B.updatedAt = Date.now();
-    swrStore("brief", {weather:B.weather, wxLoc:B.wxLoc, topNews:B.topNews, topNewsNote:B.topNewsNote, econ:B.econ, twHol:B.twHol, usIdx:B.usIdx, usNews:B.usNews, updatedAt:B.updatedAt});
+    swrStore("brief", {wxVer:255, weather:B.weather, wxLoc:B.wxLoc, topNews:B.topNews, topNewsNote:B.topNewsNote, econ:B.econ, twHol:B.twHol, usIdx:B.usIdx, usNews:B.usNews, updatedAt:B.updatedAt});
     B.err = errs.length
       ? "部分資料抓取失敗（" + errs.join("；") + "）" +
         ((B.weather.length || B.topNews.length) ? "，以下為上次資料" : "")
@@ -9833,7 +9838,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 254; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 255; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -11332,7 +11337,7 @@ function renderSettings() {
   "・大盤：加權/櫃買/台股期貨分時與台股電子盤沿用上浮bar來源，點分時圖進指數頁看分時/K線與技術指標（加權K線Yahoo、櫃買富果歷史K或官方日資料、電子盤期交所夜盤日行情/分時聚合），電子/金融/台股電子盤/富台指列點入看分時/K線（電子/金融富果分時與歷史K、無Key退證交所收盤K；富台指 HiStock UDF），全市場統計鉅亨即時＋細產業分類（對照表維護、未歸類退官方產業別，與籌碼K口徑仍可能不同）；貢獻點數/資金流向為估算口徑，新加坡富台期指 HiStock 即時報價＋UDF分時/K線（60秒快取）；月新高低家數免費來源未接、標示暫無。<br>" +
   "・國際股市：Yahoo Finance 延遲報價（美股約15分鐘），美股時段依美東時間判斷、不含假日。<br>" +
   "・自訂清單：即時報價＋分時/日K縮圖，富果優先、無 Key 退 Yahoo 延遲並標示；報價輪詢間隔依檔數自適應（約45–120秒），分時縮圖快取5分鐘、日K快取15分鐘。<br>" +
-  "・今日建議新聞：盤前重點（天氣定位優先：裝置定位，其次設定地點三峽／台北；IP約略定位離設定地點太遠（ISP出口誤差）不採用並標明，Open-Meteo；台股盤前要聞整合重要新聞在美股要聞前面、下週事件倒數自動抓美/日事件＋證交所休市＋台灣總經推估）／即時新聞直連鉅亨公開 API＋經濟日報 RSS，點標題開原文。<br>・個股新聞：Google News RSS＋鉅亨搜尋（標題含名稱/代號），合併去重、點標題開原文。<br>" +
+  "・今日建議新聞：盤前重點（天氣定位優先：裝置定位，其次設定地點三峽／台北；IP約略定位僅供參考、不取代設定地點（ISP出口誤差城市不採用並標明），Open-Meteo；台股盤前要聞整合重要新聞在美股要聞前面、下週事件倒數自動抓美/日事件＋證交所休市＋台灣總經推估）／即時新聞直連鉅亨公開 API＋經濟日報 RSS，點標題開原文。<br>・個股新聞：Google News RSS＋鉅亨搜尋（標題含名稱/代號），合併去重、點標題開原文。<br>" +
   "・個股基本面卡：法人近5日/外資持股與投信近20日趨勢（證交所 T86/MI_QFIIS、櫃買法人/僑外資持股）、營收與獲利（公開資訊觀測站逐月/逐季，Q4 為全年累計、ROE 年化推估）、資券（證交所/櫃買融資融券餘額）；逐日逐月抓取存本機快取，ETF 無營收/財報。<br>" +
   "・強勢／弱勢：鉅亨即時報價全市場批次抓取排行（上市櫃普通股、排除 ETF 與注意處置、量≥100張），盤中每60秒更新。<br>" +
   "・富果免費版：每分鐘 60 次 API，首次開啟個股需回補全日逐筆（熱門股約 40–60 次呼叫），之後增量更新；盤中每30秒自動刷新當前個股。當天抓到的富果報價/分時/逐筆累計都先暫存手機本機（報價20秒、分時45秒內不重抓、相同請求共用），重開 app 先顯示快取再背景更新，達每分鐘上限時用當天快取並標時間；跨日快取自動丟棄不混日。</div></div>" +
