@@ -9937,7 +9937,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 258; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 259; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -9990,7 +9990,7 @@ async function fetchVersionInfo(url, curCode, curAsset) {
     // v140：不等最慢鏡像——首個成功後只等 800ms 寬限讓其他來源
     // 有機會給更新版本，逾時就用已拿到的，避免 resume 檢查拖十秒。
     const rs = await new Promise(resolve => {
-      const out = []; let settled = 0, done = false, grace = null;
+      const out = []; let settled = 0, done = false, grace = null, graceDeadline = 0;
       let primaryDone = urls.length <= 1, newerSeen = false;
       const finish = () => { if (!done) { done = true; clearTimeout(grace); resolve(out); } };
       // v178: stale 鏡像（如 jsDelivr 落後多版）先回「比目前新但非最新」
@@ -9998,10 +9998,14 @@ async function fetchVersionInfo(url, curCode, curAsset) {
       // 改：看到新版後須等主來源（urls[0]）回完才提前結束，主來源逾時
       // 上限 4 秒不無限等；選版取最高版、同版優先主來源。
       const armGrace = ms => {
-        if (grace || done) return;
-        // v221 resume 立即偵測：看到新版只等主來源 900ms 寬限就提示，
-        // 不再等最慢鏡像/主來源 4 秒（落後鏡像新版先提示、下次喚醒再取最新）。
-        grace = setTimeout(finish, ms != null ? ms : (primaryDone ? 250 : 900));
+        if (done) return;
+        // v259：寬限可縮短不可延長——先排了長寬限、後看到新版時
+        // 改 900ms 後結束；已排更短寬限不被後來事件推遲。
+        const wait = ms != null ? ms : (primaryDone ? 250 : 900);
+        const deadline = Date.now() + wait;
+        if (grace && graceDeadline <= deadline) return;
+        clearTimeout(grace); graceDeadline = deadline;
+        grace = setTimeout(finish, wait);
       };
       urls.forEach((u, idx) => updateFetch(u, 6000).catch(() => ({status: 0, body: ""}))
         .then(r => { if (done) return; // v257 提前結束後晚到回應不污染下一輪
@@ -10016,10 +10020,14 @@ async function fetchVersionInfo(url, curCode, curAsset) {
           // 否則喚醒檢查誤判已最新、不跳更新提示（2027-01-01 使用者回報）。
           if (idx === 0 && inf && (inf.assetVersion > (curAsset || 0) ||
               inf.versionCode > curCode)) armGrace(900); // 新版但可能非最新，等鏡像900ms取最高
-          else if (idx === 0 && inf) armGrace(3000); // 主來源舊版：等慢鏡像給較新版
+          // v259 主來源舊版不再 3 秒提前結束：gh-proxy 在手機網路可能
+          // >3 秒才回新版，提前結束誤判已最新（21:53 v258 無提示）。
+          // 等全部來源回完（上限 6 秒）才判已最新；看到新版才 armGrace。
           else if (inf && (inf.assetVersion > (curAsset || 0) || inf.versionCode > curCode)) {
-            newerSeen = true; armGrace(900); // 不縮短既有寬限（agy第二意見）
-          } else if (idx === 0 && newerSeen) armGrace(900);
+            // v259 agy：鏡像次新版先回、主來源未回時給 3 秒等主來源
+            // 最新版（舊殼共識也需要），主來源一回就縮短寬限。
+            newerSeen = true; armGrace(primaryDone ? 900 : 3000);
+          } else if (idx === 0 && newerSeen) armGrace(250);
           if (settled >= urls.length) finish(); }));
       setTimeout(finish, 6000); // v221 上限 6 秒，不拖 resume 提示
     });
@@ -10071,7 +10079,7 @@ async function fetchVersionInfo(url, curCode, curAsset) {
   const inconclusive = !(best &&
     (best.assetVersion > (curAsset || 0) || best.versionCode > curCode)) &&
     (!primaryOk || mirrorDisagree); // v257 鏡像版號不一致＝同步中，補查
-  return {info: best, status: lastStatus, inconclusive};
+  return {info: best, status: lastStatus, inconclusive, primaryOk};
 }
 function verifyUpdateMeta(info) { // 選版前先驗 Ed25519，偽造高版號鏡像不得壓過正版
   if (!info) return false;
@@ -10339,11 +10347,16 @@ function autoUpdateOnVisible(fromRetry) {
 }
 window.__appWake = () => autoUpdateOnVisible();
 let wakeRetryTimer = null, wakeRetryCount = 0;
-function scheduleWakeRetry() { // v221 檢查失敗/鏡像落後不確定：20 秒後自動補查（最多 3 次、只在前景）
-  if (wakeRetryTimer || wakeRetryCount >= 3) return;
+function scheduleWakeRetry(maxRetries) { // v259 不確定/失敗補查上限提高
+  // 已最新（確定）最多補查 3 次；鏡像不一致/檢查失敗最多 10 次，
+  // 前 3 次間隔 20 秒、之後 60 秒（約 7 分鐘、只在前景、靜默），
+  // CDN 傳播慢也不必再喚醒一次才跳提示。
+  const max = maxRetries || 3;
+  if (wakeRetryTimer || wakeRetryCount >= max) return;
+  const delay = wakeRetryCount < 3 ? 20000 : 60000;
   wakeRetryTimer = setTimeout(() => { wakeRetryTimer = null;
     if (document.hidden || !autoUpdateOn()) return;
-    wakeRetryCount++; lastWakeCheckAt = 0; autoUpdateOnVisible(true); }, 20000);
+    wakeRetryCount++; lastWakeCheckAt = 0; autoUpdateOnVisible(true); }, delay);
 }
 try { window.addEventListener("pageshow", () => autoUpdateOnVisible());
   window.addEventListener("focus", () => autoUpdateOnVisible()); } catch(e) {}
@@ -10396,7 +10409,7 @@ async function checkUpdateInner(auto, opts) {
   const cur = installedVersion();
   const got = await fetchVersionInfo(url, cur.code, ASSET_VERSION);
   const info = got.info;
-  if (!info) { if (auto) { recordAutoCheck("檢查失敗：" + updateErrText(got.status)); scheduleWakeRetry(); }
+  if (!info) { if (auto) { recordAutoCheck("檢查失敗：" + updateErrText(got.status)); scheduleWakeRetry(10); }
     lastCheckMsg = "<span class=\"err\">檢查失敗：" + updateErrText(got.status) +
     "，已自動重試多次仍失敗，目前介面可正常使用，請稍後再點「檢查更新」</span>";
     if (!auto) { updateMsg(lastCheckMsg); showRescueBtn(); } return; }
@@ -10413,7 +10426,8 @@ async function checkUpdateInner(auto, opts) {
   const shellUpd = windowsShellUpdate(info); // v208 桌面殼新版（手機恆 null）
   pendingShell = shellUpd;
   if (!apkNew && !assetNew && !shellUpd) {
-    if (auto && got.inconclusive) { recordAutoCheck("來源同步中，稍後自動補查"); scheduleWakeRetry(); }
+    if (auto && got.inconclusive) { // 主來源正常僅鏡像落後補查3次，避免常態落後鏡像每次喚醒打10輪（agy）
+      recordAutoCheck("來源同步中，稍後自動補查"); scheduleWakeRetry(got.primaryOk ? 3 : 10); }
     else if (auto && opts.wake && wakeRetryCount < 3) {
       // v257 喚醒當下可能剛發布、CDN 尚未傳播：已最新也 20 秒後補查
       // （最多 3 次、只在前景、靜默），新版一到就跳提示，不必再喚醒一次。
