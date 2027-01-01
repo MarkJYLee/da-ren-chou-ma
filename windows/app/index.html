@@ -565,6 +565,7 @@ function legacyStoreSet(k, v) {
 const bigMem = new Map(); // key -> {v, ts, at, dirty}
 const bigTombstones = new Set(); // init 前刪除的鍵，防舊 IDB/legacy 值蓋回
 let idbDb = null, idbReady = false, idbFailed = false, idbChain = Promise.resolve();
+let bigCacheReady = null; // v251 initBigCache promise，fetchFutures 等 IDB 就緒再讀舊清單
 function idbOp(fn) { // 串行化寫入，避免交易交錯
   idbChain = idbChain.then(() => new Promise(res => {
     if (!idbDb) return res(false);
@@ -872,7 +873,7 @@ function expandBigCacheCaps() { // IDB 就緒才擴容；fallback 維持舊上�
     BT_CACHE_MAX = Math.round(20000000 * f); BT_CACHE_MAX_SINGLE = 6000000;
   } catch(e) {}
 }
-initBigCache();
+bigCacheReady = initBigCache(); // v251 保存 promise 防啟動競態讀空快取
 let _fugleKeyCache = null, _finnhubKeyCache = null; // v0.2.64 金鑰只解密一次（同步橋接+Keystore 每次呼叫都卡主執行緒）
 function fugleKey() {
   if (_fugleKeyCache != null) return _fugleKeyCache;
@@ -1323,7 +1324,7 @@ function loadCustomList() { // 損壞/非陣列存檔不讓 init 拋錯，逐項
 const S = {
   tab: "advice", filter: "all", search: "", // v106 法人表移入今日建議第一分頁，預設開今日建議・法人表
   inst: null,          // {date, rows:[], list:[], byCode:{}}
-  futures: {},         // code -> {fut, shares}
+  futures: {}, futuresNote: "", // code -> {fut, shares}；futuresNote 空清單才顯示小字提示
   custom: loadCustomList(), customEdit: false,
   customQuotes: {}, customQuoteAt: null, customSearch: "", avgVolDates: {}, customFutAt: {}, customQuoteNote: "", customLoading: false, customDelayMs: 0,
   shares: {}, sharesLoaded: false, sharesLoading: false, sharesTriedAt: 0,
@@ -1414,8 +1415,22 @@ async function fetchExcluded() { // 全失敗回 null（呼叫端保留舊名單
   return ok ? set : null;
 }
 async function fetchFutures() {
-  const cached = store.get("futures");
-  if (cached) { try { const c = JSON.parse(cached); if (Date.now() - c.ts < 864e5) return c.map; } catch(e){} }
+  // v251 競態修法：熱更新重載時 IDB 尚未載入就讀 store 只會拿到已遷移清除的
+  // legacy 空值，接著期交所被限流就回 {}，期✓整排消失。先等 IDB 就緒（3秒逾時
+  // 保護不卡死），確保讀到上次成功清單；法人/建議/強弱勢/自訂/詳情共用 S.futures。
+  if (bigCacheReady && !idbReady && !idbFailed) { // 已就緒/已失敗不重等
+    let timer = null;
+    try { await Promise.race([bigCacheReady,
+      new Promise(r => { timer = setTimeout(r, 3000); })]); }
+    catch(e) {} finally { if (timer) clearTimeout(timer); }
+  }
+  const readCache = () => { // 只認非空清單，空快取不當有效資料
+    try { const c = JSON.parse(store.get("futures") || "null");
+      return c && c.map && Object.keys(c.map).length ? c : null; }
+    catch(e) { return null; }
+  };
+  let cached = readCache();
+  if (cached && Date.now() - cached.ts < 864e5) { S.futuresNote = ""; return cached.map; }
   let r; try { r = await taifexGet("https://www.taifex.com.tw/cht/2/stockLists", 864e5); } catch(e) { r = {status: 0, body: ""}; }
   const map = {};
   if (r.status === 200) {
@@ -1427,12 +1442,21 @@ async function fetchFutures() {
       const prev = map[m[2]];
       if (!prev || shares > prev.shares) map[m[2]] = {fut: m[1], shares};
     }
-    if (Object.keys(map).length) store.set("futures", JSON.stringify({ts: Date.now(), map}));
+    if (Object.keys(map).length) { // 空清單絕不寫入快取覆蓋舊的
+      store.set("futures", JSON.stringify({ts: Date.now(), map}));
+      S.futuresNote = ""; return map;
+    }
   }
-  if (!Object.keys(map).length && cached) { // 抓不到/429：退過期快取，不清空股期對照
-    try { return JSON.parse(cached).map || map; } catch(e) {}
-  }
-  return map;
+  // 解析空的 200 回應已被 taifex 快取 24h：清掉它，按更新資料重試才會重抓
+  try { const tk = "GET https://www.taifex.com.tw/cht/2/stockLists";
+    delete taifexMemCache[tk]; store.set(taifexCacheKey(tk), ""); } catch(e) {}
+  // 網路失敗/解析空：再重讀一次（防 IDB 懶載入競態殘留），退上次成功清單
+  cached = readCache() || cached;
+  if (cached) { S.futuresNote = ""; return cached.map; }
+  if (S.futures && Object.keys(S.futures).length) { S.futuresNote = ""; return S.futures; }
+  // 真的空清單：小字提示（平常隱藏），下次更新資料可重試
+  S.futuresNote = "股期清單暫時抓不到，期✓標籤暫缺；按「更新資料」可重試";
+  return {};
 }
 function buildList(rows, excluded) {
   (rows || []).forEach(r => { delete r.fr; delete r.tr; }); // 清舊名次，掉出前25不殘留徽章
@@ -5106,6 +5130,10 @@ function toggleIntlCustom() {
 }
 
 /* ============ views ============ */
+function futuresNoteHtml() { // v251 股期清單空才顯示小字（法人/建議/強弱勢/自訂共用，平常隱藏）
+  return S.futuresNote ? "<div class=\"dyn-line\" data-dyn=\"1\"><span class=\"err\">" +
+    esc(S.futuresNote) + "</span></div>" : "";
+}
 function badges(r) {
   let h = "";
   if (r.etf) h += "<span class=\"badge b-etf\">ETF</span>";
@@ -5160,6 +5188,7 @@ function renderList(embedded) { // v106 法人表本體（今日建議第一分�
     "<button class=\"btn\" style=\"flex:0 0 auto\" onclick=\"loadInstitutional(true)\">更新資料</button></div>";
   h += "<div class=\"chips\">" + [["all", "全部 " + list.length], ["fut", "股期 " + nFut], ["dual", "雙榜 " + nDual], ["tri", "三大同買 " + nTri]]
     .map(([k, t]) => "<button class=\"chip" + (S.filter === k ? " on" : "") + "\" onclick=\"S.filter='" + k + "';render()\">" + t + "</button>").join("") + "</div>";
+  h += futuresNoteHtml();
   h += "<div id=\"rows\"></div>";
   h += "<div class=\"dyn-line\" data-dyn=\"1\">" + instUpdateNote() + "</div>" +
     "<div class=\"small mt\">資料來源：證交所 T86、櫃買中心三大法人買賣明細、期交所股期清單。法人資料於盤後公布。籌碼觀察、非買賣建議。</div>";
@@ -5232,7 +5261,7 @@ function renderAdvice() {
   if (!S.inst) return h + "<div class=\"msg\">法人資料載入中…</div>";
   const rows = S.inst.list.filter(r => r.fr && r.tr && r.foreign > 0 && r.trust > 0 && r.dealer > 0);
   // v145 上方說明（日期/共N檔/上次下次檢查）移頁面最下方 pageFootNote
-  h += ROW_HEAD + rows.map(r => instRow(r)).join("");
+  h += futuresNoteHtml() + ROW_HEAD + rows.map(r => instRow(r)).join("");
   return h;
 }
 /* ============ 今日建議：盤後分析（直連自動產生、規則式解讀、零 token） ============
@@ -7399,6 +7428,7 @@ function renderMovers(embedded) {
       (M.loading ? (M.updatedAt ? "・" : "") + "更新中…" : "") + "</span>" +
       "<button class=\"btn xs\" onclick=\"loadMovers(true)\">↻ 立即更新</button></div></div></header>";
   if (M.err) h += "<div class=\"small mt\" style=\"color:var(--org)\">" + esc(M.err) + "</div>";
+  h += futuresNoteHtml();
   h += "<div id=\"moverRows\" class=\"mt\"></div>";
   h += "<div class=\"small mt\">口徑：上市櫃普通股（排除 ETF 與上市注意／處置股）、成交量 ≥" +
     MOVER_MIN_VOL + " 張才列入（低量不列），依漲跌幅排序、同幅量大優先；" +
@@ -8981,6 +9011,7 @@ function renderCustom() {
       (S.customEdit ? "完成" : "編輯") + "</button>" : "") + "</div></div></header>"; // v142 報價備註/編輯說明移頁底
   h += "<div class=\"mt\"><input type=\"search\" id=\"customSearch\" placeholder=\"搜尋代號／名稱加入（台股含ETF＋全球美歐亞股）\" value=\"" + esc(S.customSearch || "") + "\" oninput=\"S.customSearch=this.value;customSearch(this.value)\"></div><div id=\"customHits\"></div>";
   if (!S.custom.length) h += "<div class=\"msg\">清單是空的，搜尋加入想盯的股票</div>";
+  h += futuresNoteHtml();
   h += "<div id=\"customRows\" class=\"mt\"></div>";
   h += "<div class=\"small mt\">目前報價來源：" + (fugleKey() ? "富果即時" : "Yahoo 延遲約20分鐘") + "</div>" +
     "<div class=\"small mt\">報價與即時走勢：有富果 Key 時富果即時（免費60次/分，清單多檔時分批輪詢、走勢5分鐘快取、當天數據本機暫存重開先顯示），無 Key 時 Yahoo 延遲約20分鐘（設定頁填富果 Key 改即時）；左側為即時當日K棒，名稱下方紅綠條為分鐘量方向比（上漲分鐘量／下跌分鐘量推估，無分時量時改顯示漲跌幅位置），「法」為最近交易日三大法人合計（張）。周轉%＝成交量／已發行股數（證交所／櫃買公司基本資料，ETF 無資料顯示 --）；均量比＝今日量（盤中依已過時間比例估全日）／近5日均量（Yahoo 日K）。適合評分＝漲跌幅（±2）＋價格相對均價（±1）＋近30分走勢斜率（±1）＋均量比方向配合（±1）＋法人合計方向（±1），總分 ≥2 偏多、≤-2 偏空、其餘觀望；僅為籌碼/走勢整理，非買賣建議。搜尋可找全球美股/歐股/亞股個股（如 Anthropic、ASML、SIE.DE、7203），國際標的列顯示 Yahoo 延遲報價與走勢（美股盤中有 Finnhub Key 時即時），點列看分時/K線。看盤不中斷：點標題旁紅鈕開 YouTube 直播子母畫面（連結設定頁可改）。</div>";
@@ -9755,7 +9786,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 250; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 251; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -12709,6 +12740,7 @@ function renderStock() {
   let h = "<header><div class=\"flex\"><button class=\"btn back\" aria-label=\"返回\" onclick=\"closeStock()\">←</button>" +
     "<div><h1>" + esc(s.name) + " " + s.code + "</h1>" +
     "<span class=\"name\">" + s.market + "</span>" + (r ? badges(r) : "") + "</div></div></header>";
+  h += futuresNoteHtml(); // v251 清單空時詳情頁也提示，不靜默消失
   h += "<div id=\"stockBody\"></div>";
   return h;
 }
