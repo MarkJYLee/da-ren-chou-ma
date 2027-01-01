@@ -72,7 +72,7 @@ input[type=text],input[type=password],input[type=search]{width:100%;background:v
 .code{font-weight:700;font-size:calc(16px*var(--fs))}
 .name{color:var(--mut);font-size:calc(12px*var(--fs));margin-left:5px}
 .row .name{color:var(--tx);font-size:calc(16px*var(--fs));font-weight:700;line-height:1.35;white-space:normal;overflow-wrap:anywhere} /* v250 中文名同股號大小粗細 */
-.tagrow{margin-top:3px;line-height:1.5} /* v250 標籤列：+加自選第一個 */
+.tagrow{margin-top:3px;line-height:1.5} /* v250 標籤列：+自選第一個（v252 改名） */
 .tagrow .favbtn{margin:0}
 .tagrow .badge{margin-left:4px;vertical-align:1px}
 .rrow .rname{font-size:calc(12px*var(--fs));line-height:1.35}
@@ -5029,7 +5029,7 @@ function globalHitsHtml(filter) {
       (g.type && g.type !== "Equity" ? "・" + esc(g.type) : "") + "</span></div>" +
       "<div class=\"num\"><button class=\"btn sm\" onclick=\"openGlobalHit(" + i + ")\">看圖</button></div>" +
       "<div class=\"num\">" + (inList ? "<span style=\"color:var(--mut)\">已自選</span>" :
-        "<button class=\"btn sm\" onclick=\"addGlobalCustom(" + i + ")\">+加自選</button>") + "</div>" +
+        "<button class=\"btn sm\" onclick=\"addGlobalCustom(" + i + ")\">+自選</button>") + "</div>" +
       "<div></div><div></div></div>";
   }).join("");
 }
@@ -5091,7 +5091,7 @@ function intlSearchHitsHtml() {
       "<span class=\"sym\">" + esc(x.sym) + "・" + esc(x.sec) + "</span></div>" +
       "<div class=\"num\"><button class=\"btn sm\" onclick=\"openIntlStock('" + x.sym + "')\">看圖</button></div>" +
       "<div class=\"num\">" + (inList ? "<span style=\"color:var(--mut)\">已自選</span>" :
-        "<button class=\"btn sm\" onclick=\"addIntlLocalCustom('" + x.sym + "')\">+加自選</button>") + "</div>" +
+        "<button class=\"btn sm\" onclick=\"addIntlLocalCustom('" + x.sym + "')\">+自選</button>") + "</div>" +
       "<div></div><div></div></div>";
   }).join("");
   return h + "<div id=\"intlGlobalHits\"></div>";
@@ -5119,7 +5119,7 @@ function favIntlBtn() {
   const on = S.custom.some(c => c.code === st.sym);
   return "<button class=\"favbtn" + (on ? " on" : "") +
     "\" style=\"margin-left:auto\" onclick=\"toggleIntlCustom()\">" +
-    (on ? "★已自選" : "+加自選") + "</button>";
+    (on ? "★已自選" : "+自選") + "</button>";
 }
 function toggleIntlCustom() {
   const st = S.intlStock; if (!st) return;
@@ -5143,11 +5143,11 @@ function badges(r) {
   return h;
 }
 function isCustom(code) { return S.custom.some(c => c.code === code); }
-function favBtn(code) { // +加自選/★已自選（法人表/今日建議/強弱勢清單列）
+function favBtn(code) { // +自選/★已自選（法人表/今日建議/強弱勢清單列）
   const on = isCustom(code);
   return "<button class=\"favbtn" + (on ? " on" : "") +
     "\" onclick=\"event.stopPropagation();toggleCustom('" + escJs(code) + "')\">" +
-    (on ? "★已自選" : "+加自選") + "</button>";
+    (on ? "★已自選" : "+自選") + "</button>";
 }
 function toggleCustom(code) {
   if (isCustom(code)) S.custom = S.custom.filter(c => c.code !== code);
@@ -9786,7 +9786,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 251; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 252; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
