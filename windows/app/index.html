@@ -71,7 +71,10 @@ input[type=text],input[type=password],input[type=search]{width:100%;background:v
 .hd{color:var(--mut);font-size:calc(12px*var(--fs));background:none;border:none;padding:2px 10px;margin:0}
 .code{font-weight:700;font-size:calc(16px*var(--fs))}
 .name{color:var(--mut);font-size:calc(12px*var(--fs));margin-left:5px}
-.row .name{color:var(--tx);font-size:calc(12px*var(--fs));line-height:1.35;white-space:normal;overflow-wrap:anywhere} /* v246 法人/建議列中文名同自訂 .qname .nm */
+.row .name{color:var(--tx);font-size:calc(16px*var(--fs));font-weight:700;line-height:1.35;white-space:normal;overflow-wrap:anywhere} /* v250 中文名同股號大小粗細 */
+.tagrow{margin-top:3px;line-height:1.5} /* v250 標籤列：+加自選第一個 */
+.tagrow .favbtn{margin:0}
+.tagrow .badge{margin-left:4px;vertical-align:1px}
 .rrow .rname{font-size:calc(12px*var(--fs));line-height:1.35}
 .badge{display:inline-block;font-size:calc(10px*var(--fs));border-radius:4px;padding:1px 5px;margin-left:4px;vertical-align:2px}
 .b-fut{background:var(--accentsoft);color:var(--grn);border:1px solid var(--line)}
@@ -83,7 +86,9 @@ input[type=text],input[type=password],input[type=search]{width:100%;background:v
 .btn.xs{padding:3px 10px;font-size:calc(12px*var(--fs));border-radius:7px;line-height:1.5} /* v122 立即更新等刷新鈕縮小 */
 .num{text-align:right;font-variant-numeric:tabular-nums;font-size:calc(14px*var(--fs));white-space:nowrap}
 .row>div:first-child{min-width:0}
-.row .favbtn{margin:4px 0 0 6px}
+.row .tagrow .favbtn{margin:0} /* v250 蓋舊 favbtn 邊距，標籤列左對齊 */
+.qname .favbtn{padding:3px 5px;max-width:100%;box-sizing:border-box} /* v250 窄欄不溢出壓現價 */
+.row .name{display:inline-block} /* v250 長名整段換行不攔腰切字 */
 .badge{white-space:nowrap}
 .btn,.chip{white-space:nowrap}
 .intl-row>div{min-width:0}
@@ -289,7 +294,7 @@ a{color:var(--blu)}
 .dayk canvas{height:38px;width:100%;display:block}
 .qname{line-height:1.25;min-width:0}
 .qname .code{font-weight:700}
-.qname .nm{font-size:calc(12px*var(--fs));white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.qname .nm{font-size:calc(16px*var(--fs));font-weight:700;white-space:normal;overflow-wrap:anywhere;line-height:1.35} /* v250 中文名同股號 */
 .qname .instline{font-size:calc(11px*var(--fs));font-variant-numeric:tabular-nums}
 .qname .ratiobar{margin-top:3px}
 .limdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:4px;vertical-align:1px}
@@ -5104,9 +5109,9 @@ function toggleIntlCustom() {
 function badges(r) {
   let h = "";
   if (r.etf) h += "<span class=\"badge b-etf\">ETF</span>";
-  if (S.futures[r.code]) h += "<span class=\"badge b-fut\">股期✓</span>";
+  if (S.futures[r.code]) h += "<span class=\"badge b-fut\">期✓</span>";
   if (r.fr && r.tr) h += "<span class=\"badge b-dual\">雙榜</span>";
-  if (r.foreign > 0 && r.trust > 0 && r.dealer > 0) h += "<span class=\"badge b-tri\">三大同買</span>";
+  if (r.foreign > 0 && r.trust > 0 && r.dealer > 0) h += "<span class=\"badge b-tri\">三大</span>";
   return h;
 }
 function isCustom(code) { return S.custom.some(c => c.code === code); }
@@ -5132,8 +5137,8 @@ function toggleCustom(code) {
 }
 function instRow(r, extra, noClick) {
   return "<div class=\"row\"" + flashAttr("inst:" + r.code, r.total) + (noClick ? "" : " onclick=\"openStock('" + escJs(r.code) + "')\"") + ">" +
-    "<div><span class=\"code\">" + esc(r.code) + "</span><span class=\"name\">" + esc(r.name) + "</span>" + badges(r) + (extra || "") +
-    favBtn(r.code) + "</div>" +
+    "<div><span class=\"code\">" + esc(r.code) + "</span><span class=\"name\">" + esc(r.name) + "</span>" +
+    "<div class=\"tagrow\">" + favBtn(r.code) + badges(r) + (extra || "") + "</div></div>" +
     "<div class=\"num " + cls(r.foreign) + "\">" + fmtLots(r.foreign) + "</div>" +
     "<div class=\"num " + cls(r.trust) + "\">" + fmtLots(r.trust) + "</div>" +
     "<div class=\"num " + cls(r.dealer) + "\">" + fmtLots(r.dealer) + "</div>" +
@@ -8992,7 +8997,7 @@ function customSearch(q) {
         b.code.startsWith(q) - a.code.startsWith(q) || b.total - a.total).slice(0, 12);
     html = hits.map(r => {
       const inList = S.custom.some(c => c.code === r.code);
-      return "<div class=\"row\"><div><span class=\"code\">" + r.code + "</span><span class=\"name\">" + esc(r.name) + "</span>" + badges(r) + "</div>" +
+      return "<div class=\"row\"><div><span class=\"code\">" + r.code + "</span><span class=\"name\">" + esc(r.name) + "</span><div class=\"tagrow\">" + badges(r) + "</div></div>" +
         "<div></div><div></div><div></div><div class=\"num\">" +
         (inList ? "<span style=\"color:var(--mut)\">已在清單</span>" :
           "<button class=\"btn\" onclick=\"addCustom('" + r.code + "')\">加入</button>") + "</div></div>";
@@ -9158,9 +9163,9 @@ function customQuoteRow(c, edit, fav) {
   const isEtf = !!(c.etf || (r && r.etf));
   let bd = "";
   if (isEtf) bd += "<span class=\"badge b-etf\">ETF</span>";
-  if (S.futures[c.code]) bd += "<span class=\"badge b-fut\">股期✓</span>";
+  if (S.futures[c.code]) bd += "<span class=\"badge b-fut\">期✓</span>";
   if (r && r.fr && r.tr) bd += "<span class=\"badge b-dual\">雙榜</span>";
-  if (r && r.foreign > 0 && r.trust > 0 && r.dealer > 0) bd += "<span class=\"badge b-tri\">三大同買</span>";
+  if (r && r.foreign > 0 && r.trust > 0 && r.dealer > 0) bd += "<span class=\"badge b-tri\">三大</span>";
   const lim = q.ref != null ? limitPrices(q.ref, isEtf) : null;
   const atUp = lim && q.price != null && q.price >= lim.up - 1e-9;
   const atDn = lim && q.price != null && q.price <= lim.down + 1e-9;
@@ -9183,8 +9188,9 @@ function customQuoteRow(c, edit, fav) {
   return "<div class=\"qrow\"" + flashAttr("q:" + c.code, q.price) + (edit ? "" : " onclick=\"openStock('" + escJs(c.code) + "')\"") + ">" +
     "<div class=\"dayk\"><canvas id=\"sparkK_" + esc(c.code) + "\"></canvas></div>" +
     "<div class=\"qname\"><div><span class=\"code\">" + esc(c.code) + "</span>" + limHtml + "</div>" +
-    "<div class=\"nm\">" + esc(c.name) + bd + "</div>" + instHtml + basisHtml + bar +
-    (fav ? favBtn(c.code) : "") + "</div>" +
+    "<div class=\"nm\">" + esc(c.name) + (fav ? "" : bd) + "</div>" +
+    (fav ? "<div class=\"tagrow\">" + favBtn(c.code) + bd + "</div>" : "") +
+    instHtml + basisHtml + bar + "</div>" +
     "<div class=\"num qpx " + cls(q.chg || 0) + "\">" + (q.price != null ? fmtPrice(q.price) : "--") + "</div>" +
     "<div class=\"num " + cls(q.chg || 0) + "\">" + (pct == null ? "--" : (pct > 0 ? "+" : "") + pct.toFixed(2)) + "</div>" +
     "<div class=\"num\">" + (turn == null ? "--" : turn.toFixed(2)) + "</div>" +
@@ -9749,7 +9755,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 249; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 250; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -12683,7 +12689,7 @@ function renderBranchScan() {
   if (SC.results.length) {
     h += SC.results.map(x =>
       "<div class=\"card flex\" style=\"justify-content:space-between;gap:8px;cursor:pointer\" onclick=\"openStock('" + escJs(x.code) + "')\">" +
-      "<div style=\"min-width:0\"><b>" + esc(x.name) + "</b> <span class=\"small\">" + x.code + "</span>" +
+      "<div style=\"min-width:0\"><span class=\"code\">" + esc(x.name) + "</span> <span class=\"code\">" + x.code + "</span>" +
       "<div class=\"small\" style=\"white-space:normal;overflow-wrap:anywhere;line-height:1.5\">" +
       esc(x.tags.join("・") || "—") + "</div>" +
       (x.selHits && x.selHits.length ? "<div class=\"small\" style=\"white-space:normal;overflow-wrap:anywhere;line-height:1.5\">★ 命中分點：" +
