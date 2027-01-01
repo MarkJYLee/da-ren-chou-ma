@@ -5742,7 +5742,11 @@ function weatherAdvice(rows) {
 /* 天氣定位（v224/v225，免新增 Android 權限）：①裝置定位（PWA/Windows
    瀏覽器授權後可用；APK 未宣告定位權限會被拒）②IP 定位 ipwho.is
    約略城市級（v0.3.25/殼v6 起 APK/Windows 原生白名單已含 ipwho.is
-   exact host，手機/桌面可用；舊殼會被擋）③抓不到用設定地點三峽/台北。
+   exact host，手機/桌面可用；舊殼會被擋）③設定地點三峽/台北。
+   v254：IP 城市依 ISP 出口、本就約略（使用者在新北市被抓到基隆市），
+   設定地點優先於 IP——IP 座標離任一設定地點 >15 公里視為出口誤差，
+   退回設定地點並標明 IP 顯示城市未採用；15 公里內才用 IP 並標約略。
+   第二 IP 來源需新增原生白名單（冷更新），熱更新不加、不假裝精準。
    座標只留記憶體 30 分鐘、不寫入備份；IP 定位會把 IP 送 ipwho.is。 */
 const WX_CITIES = [["基隆市",25.128,121.742],["台北市",25.033,121.565],
   ["桃園市",24.993,121.301],["新竹市",24.804,120.971],["苗栗市",24.560,120.821],
@@ -5797,8 +5801,14 @@ async function wxLocate() { // -> {places, label}
       if (j && j.success !== false && isFinite(j.latitude) && isFinite(j.longitude) &&
           Math.abs(j.latitude) <= 90 && Math.abs(j.longitude) <= 180) {
         const name = [j.city, j.region].filter(Boolean).join("・") || "IP 定位位置";
-        out = {places: wxPlacesAt(j.latitude, j.longitude, name),
-          label: "IP 定位（約略、城市級）・當地與附近"};
+        const nearSetting = WX_PLACES.some(pl =>
+          wxDistKm(j.latitude, j.longitude, pl.lat, pl.lon) <= 15);
+        if (nearSetting)
+          out = {places: wxPlacesAt(j.latitude, j.longitude, name),
+            label: "IP 約略定位（可能不準）・" + name + "・當地與附近"};
+        else // ISP 出口城市與設定地點不一致：不用錯城市天氣，退設定地點
+          out = {places: WX_PLACES,
+            label: "設定地點（IP 約略定位顯示" + name + "，與設定地點不一致，未採用）"};
       }
     } catch(e) {}
   }
@@ -9913,7 +9923,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 253; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 254; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -11412,7 +11422,7 @@ function renderSettings() {
   "・大盤：加權/櫃買/台股期貨分時與台股電子盤沿用上浮bar來源，點分時圖進指數頁看分時/K線與技術指標（加權K線Yahoo、櫃買富果歷史K或官方日資料、電子盤期交所夜盤日行情/分時聚合），電子/金融/台股電子盤/富台指列點入看分時/K線（電子/金融富果分時與歷史K、無Key退證交所收盤K；富台指 HiStock UDF），全市場統計鉅亨即時＋細產業分類（對照表維護、未歸類退官方產業別，與籌碼K口徑仍可能不同）；貢獻點數/資金流向為估算口徑，新加坡富台期指 HiStock 即時報價＋UDF分時/K線（60秒快取）；月新高低家數免費來源未接、標示暫無。<br>" +
   "・國際股市：Yahoo Finance 延遲報價（美股約15分鐘），美股時段依美東時間判斷、不含假日。<br>" +
   "・自訂清單：即時報價＋分時/日K縮圖，富果優先、無 Key 退 Yahoo 延遲並標示；報價輪詢間隔依檔數自適應（約45–120秒），分時縮圖快取5分鐘、日K快取15分鐘。<br>" +
-  "・今日建議新聞：盤前重點（天氣定位優先：裝置定位/IP約略定位，抓不到用三峽／台北設定地點，Open-Meteo；台股盤前要聞整合重要新聞在美股要聞前面、下週事件倒數自動抓美/日事件＋證交所休市＋台灣總經推估）／即時新聞直連鉅亨公開 API＋經濟日報 RSS，點標題開原文。<br>・個股新聞：Google News RSS＋鉅亨搜尋（標題含名稱/代號），合併去重、點標題開原文。<br>" +
+  "・今日建議新聞：盤前重點（天氣定位優先：裝置定位，其次設定地點三峽／台北；IP約略定位離設定地點太遠（ISP出口誤差）不採用並標明，Open-Meteo；台股盤前要聞整合重要新聞在美股要聞前面、下週事件倒數自動抓美/日事件＋證交所休市＋台灣總經推估）／即時新聞直連鉅亨公開 API＋經濟日報 RSS，點標題開原文。<br>・個股新聞：Google News RSS＋鉅亨搜尋（標題含名稱/代號），合併去重、點標題開原文。<br>" +
   "・個股基本面卡：法人近5日/外資持股與投信近20日趨勢（證交所 T86/MI_QFIIS、櫃買法人/僑外資持股）、營收與獲利（公開資訊觀測站逐月/逐季，Q4 為全年累計、ROE 年化推估）、資券（證交所/櫃買融資融券餘額）；逐日逐月抓取存本機快取，ETF 無營收/財報。<br>" +
   "・強勢／弱勢：鉅亨即時報價全市場批次抓取排行（上市櫃普通股、排除 ETF 與注意處置、量≥100張），盤中每60秒更新。<br>" +
   "・富果免費版：每分鐘 60 次 API，首次開啟個股需回補全日逐筆（熱門股約 40–60 次呼叫），之後增量更新；盤中每30秒自動刷新當前個股。當天抓到的富果報價/分時/逐筆累計都先暫存手機本機（報價20秒、分時45秒內不重抓、相同請求共用），重開 app 先顯示快取再背景更新，達每分鐘上限時用當天快取並標時間；跨日快取自動丟棄不混日。</div></div>" +
