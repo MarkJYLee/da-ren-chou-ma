@@ -5810,16 +5810,16 @@ async function wxLocate() { // -> {places, label}
         // 城市天氣並標約略；80km 內（基隆出口誤差）維持三峽/台北。
         if (minDist > 80) {
           out = {places: wxPlacesAt(j.latitude, j.longitude, name),
-            label: "IP 約略定位（可能不準）・" + name + "・介面 v256"};
+            label: "IP 約略定位（可能不準）・" + name + "・介面 v257"};
         } else {
           out = {places: WX_PLACES, label: minDist <= 15
-            ? "設定地點三峽／台北（IP 約略定位・" + name + "，僅供參考）・介面 v256"
-            : "設定地點三峽／台北（IP 約略定位顯示" + name + "，與設定地點不一致，未採用）・介面 v256"};
+            ? "設定地點三峽／台北（IP 約略定位・" + name + "，僅供參考）・介面 v257"
+            : "設定地點三峽／台北（IP 約略定位顯示" + name + "，與設定地點不一致，未採用）・介面 v257"};
         }
       }
     } catch(e) {}
   }
-  if (!out) return {places: WX_PLACES, label: "設定地點三峽／台北（定位未取得）・介面 v256"}; // fallback 不快取，下次重試定位
+  if (!out) return {places: WX_PLACES, label: "設定地點三峽／台北（定位未取得）・介面 v257"}; // fallback 不快取，下次重試定位
   wxLocCache = {...out, ts: Date.now()};
   return wxLocCache;
 }
@@ -6051,7 +6051,7 @@ async function loadBrief(force) {
   if (!B.weather.length && !B.topNews.length) { const e = swrPeek("brief");
     if (e && e.data) { const d = {...e.data};
       // v255：舊版天氣快取（可能含基隆錯城市）隨版號失效，不先顯示舊列
-      if (d.wxVer !== 256) { d.weather = []; d.wxLoc = ""; }
+      if (d.wxVer !== 257) { d.weather = []; d.wxLoc = ""; }
       Object.assign(B, d, {loading:true}); } }
   try {
     const {weather, topNews, topNewsNote, econ, twHol, usNews, usIdx, errs} = await fetchBrief();
@@ -6063,7 +6063,7 @@ async function loadBrief(force) {
     if (usNews && usNews.length) B.usNews = usNews;
     if (usIdx && usIdx.length) B.usIdx = usIdx;
     if ((weather && weather.rows && weather.rows.length) || (topNews && topNews.length) || econ) B.updatedAt = Date.now();
-    swrStore("brief", {wxVer:256, weather:B.weather, wxLoc:B.wxLoc, topNews:B.topNews, topNewsNote:B.topNewsNote, econ:B.econ, twHol:B.twHol, usIdx:B.usIdx, usNews:B.usNews, updatedAt:B.updatedAt});
+    swrStore("brief", {wxVer:257, weather:B.weather, wxLoc:B.wxLoc, topNews:B.topNews, topNewsNote:B.topNewsNote, econ:B.econ, twHol:B.twHol, usIdx:B.usIdx, usNews:B.usNews, updatedAt:B.updatedAt});
     B.err = errs.length
       ? "部分資料抓取失敗（" + errs.join("；") + "）" +
         ((B.weather.length || B.topNews.length) ? "，以下為上次資料" : "")
@@ -9936,7 +9936,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 256; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 257; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -9983,7 +9983,7 @@ function updateErrText(status) {
    看起來像前幾下沒反應）。平行取版本最高者；全失敗才退避重試一輪。 */
 async function fetchVersionInfo(url, curCode, curAsset) {
   const urls = updateMirrorUrls(url);
-  let best = null, lastStatus = 0, lastPrimaryOk = false;
+  let best = null, lastStatus = 0, lastPrimaryOk = false, mirrorDisagree = false;
   for (let round = 0; round < 2 && !best; round++) {
     if (round > 0) await updateSleep(1500);
     // v140：不等最慢鏡像——首個成功後只等 800ms 寬限讓其他來源
@@ -9996,27 +9996,29 @@ async function fetchVersionInfo(url, curCode, curAsset) {
       // 就觸發 300ms 寬限、主來源最新版還沒回就結束，用戶看不到最新版。
       // 改：看到新版後須等主來源（urls[0]）回完才提前結束，主來源逾時
       // 上限 4 秒不無限等；選版取最高版、同版優先主來源。
-      const armGrace = () => {
+      const armGrace = ms => {
         if (grace || done) return;
         // v221 resume 立即偵測：看到新版只等主來源 900ms 寬限就提示，
         // 不再等最慢鏡像/主來源 4 秒（落後鏡像新版先提示、下次喚醒再取最新）。
-        grace = setTimeout(finish, primaryDone ? 250 : 900);
+        grace = setTimeout(finish, ms != null ? ms : (primaryDone ? 250 : 900));
       };
       urls.forEach((u, idx) => updateFetch(u, 6000).catch(() => ({status: 0, body: ""}))
-        .then(r => { settled++;
+        .then(r => { if (done) return; // v257 提前結束後晚到回應不污染下一輪
+          settled++;
           if (idx === 0) primaryDone = true;
           const inf0 = r.status === 200 ? parseVersionJson(r.body) : null;
           const inf = inf0 && verifyUpdateMeta(inf0) ? inf0 : null;
           if (idx === 0 && inf) lastPrimaryOk = true;
           out.push({r, inf, idx}); // 暫存驗章結果，選版不再重驗
-          if (idx === 0 && inf) finish(); // v221 主來源有效即用，不等鏡像
+          // v257 主來源只有「比目前新」才立即用；主來源 CDN 邊緣可能
+          // 還停在舊版（如 v255），此時必須等鏡像（gh-proxy 可能已 v256），
+          // 否則喚醒檢查誤判已最新、不跳更新提示（2027-01-01 使用者回報）。
+          if (idx === 0 && inf && (inf.assetVersion > (curAsset || 0) ||
+              inf.versionCode > curCode)) armGrace(900); // 新版但可能非最新，等鏡像900ms取最高
+          else if (idx === 0 && inf) armGrace(3000); // 主來源舊版：等慢鏡像給較新版
           else if (inf && (inf.assetVersion > (curAsset || 0) || inf.versionCode > curCode)) {
-            newerSeen = true;
-            if (primaryDone) { clearTimeout(grace); grace = null; armGrace(); }
-            else armGrace();
-          } else if (idx === 0 && newerSeen) {
-            clearTimeout(grace); grace = null; armGrace();
-          }
+            newerSeen = true; armGrace(900); // 不縮短既有寬限（agy第二意見）
+          } else if (idx === 0 && newerSeen) armGrace(900);
           if (settled >= urls.length) finish(); }));
       setTimeout(finish, 6000); // v221 上限 6 秒，不拖 resume 提示
     });
@@ -10038,9 +10040,11 @@ async function fetchVersionInfo(url, curCode, curAsset) {
         cand = rs.filter(x => x.inf && counts[keyOf(x.inf)] >= 3);
       }
     }
+    const seenVers = new Set();
     for (const {r, inf: info, idx} of cand) {
       if (r.status) lastStatus = r.status;
       if (!info) continue; // 簽章無效不參與選版（已於抓取時驗過）
+      seenVers.add(info.versionCode + "/" + info.assetVersion);
       if (!best || info.assetVersion > best.assetVersion ||
           (info.assetVersion === best.assetVersion && info.versionCode > best.versionCode) ||
           (info.assetVersion === best.assetVersion && info.versionCode === best.versionCode &&
@@ -10049,6 +10053,7 @@ async function fetchVersionInfo(url, curCode, curAsset) {
     /* v193 鏡像半同步遮蔽修復：best 以資產版優先排序，若另一鏡像
        有較新 APK（資產較舊），併入其 APK 欄位（各自簽章已驗），
        不讓熱更新長期遮蔽 APK 更新。 */
+    if (seenVers.size > 1) mirrorDisagree = true;
     if (best) for (const {inf: info} of cand) {
       if (info && info.versionCode > best.versionCode) {
         best = Object.assign({}, best, {versionCode: info.versionCode,
@@ -10062,8 +10067,9 @@ async function fetchVersionInfo(url, curCode, curAsset) {
   // v221 主來源未成功且最佳版不比目前新＝不確定（可能只是鏡像落後），
   // 呼叫端短時間自動補查，不把落後鏡像當已最新等 6 小時。
   const primaryOk = lastPrimaryOk;
-  const inconclusive = !primaryOk && !(best &&
-    (best.assetVersion > (curAsset || 0) || best.versionCode > curCode));
+  const inconclusive = !(best &&
+    (best.assetVersion > (curAsset || 0) || best.versionCode > curCode)) &&
+    (!primaryOk || mirrorDisagree); // v257 鏡像版號不一致＝同步中，補查
   return {info: best, status: lastStatus, inconclusive};
 }
 function verifyUpdateMeta(info) { // 選版前先驗 Ed25519，偽造高版號鏡像不得壓過正版
@@ -10314,13 +10320,15 @@ function scheduleAutoUpdate(delay) {
    檢查進行中或距上次太近的喚醒排隊補查；busy 超時自動釋放，
    不讓卡住的檢查永久擋住喚醒；喚醒檢查不被稍後提醒 snooze 擋。 */
 let lastWakeCheckAt = 0, wakeCheckTimer = null, wakeQueued = false;
-function autoUpdateOnVisible() {
+function autoUpdateOnVisible(fromRetry) {
   if (!autoUpdateOn()) return;
   const now = Date.now();
   // v140：同一波 resume 的多個事件（visibility/onResume/focus）
   // 1.2 秒內只算一次——但第一個就立即檢查，不排隊等 1.6 秒。
   if (now - lastWakeCheckAt < 1200) return;
   lastWakeCheckAt = now;
+  if (fromRetry !== true) { wakeRetryCount = 0; // v257 真喚醒重置補查次數
+    if (wakeRetryTimer) { clearTimeout(wakeRetryTimer); wakeRetryTimer = null; } }
   if (checkUpdateBusy && now - checkUpdateBusySince < 30000) {
     wakeQueued = true; // 進行中的檢查一結束立刻補查（finally 處理）
     recordAutoCheck("檢查中…");
@@ -10334,7 +10342,7 @@ function scheduleWakeRetry() { // v221 檢查失敗/鏡像落後不確定：20 �
   if (wakeRetryTimer || wakeRetryCount >= 3) return;
   wakeRetryTimer = setTimeout(() => { wakeRetryTimer = null;
     if (document.hidden || !autoUpdateOn()) return;
-    wakeRetryCount++; lastWakeCheckAt = 0; autoUpdateOnVisible(); }, 20000);
+    wakeRetryCount++; lastWakeCheckAt = 0; autoUpdateOnVisible(true); }, 20000);
 }
 try { window.addEventListener("pageshow", () => autoUpdateOnVisible());
   window.addEventListener("focus", () => autoUpdateOnVisible()); } catch(e) {}
@@ -10405,6 +10413,10 @@ async function checkUpdateInner(auto, opts) {
   pendingShell = shellUpd;
   if (!apkNew && !assetNew && !shellUpd) {
     if (auto && got.inconclusive) { recordAutoCheck("來源同步中，稍後自動補查"); scheduleWakeRetry(); }
+    else if (auto && opts.wake && wakeRetryCount < 3) {
+      // v257 喚醒當下可能剛發布、CDN 尚未傳播：已最新也 20 秒後補查
+      // （最多 3 次、只在前景、靜默），新版一到就跳提示，不必再喚醒一次。
+      recordAutoCheck("已是最新，稍後補查確認"); scheduleWakeRetry(); }
     else if (auto) { recordAutoCheck("已是最新"); wakeRetryCount = 0; }
     setUpdateBadge(false); autoUpdateInfo = null;
     lastCheckMsg = "已是最新版本 v" + esc(cur.name) + "・介面資產 v" + ASSET_VERSION;
