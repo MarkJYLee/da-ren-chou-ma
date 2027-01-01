@@ -3291,6 +3291,24 @@ async function loadCnyesK(stock, period, yahooErr) {
       v: d.v[i] ? d.v[i] : null}); // v260 來源無量標--，不假造0
   }
   if (!bars.length) throw new Error("鉅亨無K線資料");
+  if (intraday) { // v261 同富果：13:30收盤競價列併入最後一根（t已+8h）
+    const mins = K_PERIOD_MINS[period], merged = [];
+    for (const b of bars) {
+      const d = new Date(b.t * 1000);
+      const clock = d.getUTCHours() * 60 + d.getUTCMinutes();
+      const prev = merged[merged.length - 1];
+      const pd = prev ? new Date(prev.t * 1000) : null;
+      if (clock >= 810 && prev && prev.label === b.label && pd.getUTCFullYear() === d.getUTCFullYear() &&
+          pd.getUTCMonth() === d.getUTCMonth() && pd.getUTCDate() === d.getUTCDate() &&
+          pd.getUTCHours() * 60 + pd.getUTCMinutes() >= 810 - mins) {
+        prev.h = Math.max(prev.h, b.h); prev.l = Math.min(prev.l, b.l);
+        prev.c = b.c; if (b.v != null) prev.v = (prev.v || 0) + b.v;
+        continue;
+      }
+      merged.push(b);
+    }
+    return merged.slice(-K_BARS);
+  }
   return bars.slice(-K_BARS);
 }
 function parseKBars(res, interval, volDiv, tzOffSec, capClock) {
@@ -4910,7 +4928,7 @@ async function setIntlPeriod(p) {
   renderIntlStockBody();
   if (p === "分時") { loadIntlStockData(); return; }
   const msg = $("#intlMsg");
-  const _ke = swrPeek("k_intl2_"+S.intlStock.sym+"_"+p);
+  const _ke = swrPeek("k_intl3_"+S.intlStock.sym+"_"+p);
   if (_ke && _ke.data && _ke.data.length) {
     if (S.intlStock.mktId) _ke.data.forEach(x => { if (!x.v) x.v = null; }); // 舊快取0量不冒充
     S.kdata = _ke.data; S.intlKdata = _ke.data; drawK();
@@ -4919,7 +4937,7 @@ async function setIntlPeriod(p) {
   try {
     const bars = S.intlStock.mktId ? await loadMktIdxK(S.intlStock.mktId, p)
       : await loadK({sym: sym}, p);
-    swrStore("k_intl2_"+sym+"_"+p, bars);
+    swrStore("k_intl3_"+sym+"_"+p, bars);
     if (stale()) return;
     S.kdata = bars; S.intlKdata = bars;
     if (msg) msg.textContent = S.intlStock.mktId ? (S.intlKNote || "") : "";
@@ -8143,7 +8161,14 @@ function udfBarsToKBars(bars, resolution) {
       label: ei ? ei.label
         : resolution === "M" ? d.getUTCFullYear() + "/" + pad(d.getUTCMonth() + 1) : md,
       o: b.o, h: b.h, l: b.l, c: b.c, v: b.v ? Math.round(b.v) : null};
-  }).slice(-K_BARS);
+  }).reduce((out, b) => { // v261 收盤列與前根同標籤(13:45/05:15)併根，不多一根
+    const prev = out[out.length - 1];
+    if (prev && prev.label === b.label && b.t - prev.t <= 3600) {
+      prev.h = Math.max(prev.h, b.h); prev.l = Math.min(prev.l, b.l);
+      prev.c = b.c; if (b.v != null) prev.v = (prev.v || 0) + b.v;
+    } else out.push(b);
+    return out;
+  }, []).slice(-K_BARS);
 }
 async function loadFugleHistK(sym, period) { // 富果歷史K（櫃買/電子/金融共用）
   const today = taipeiNow(); today.setHours(0, 0, 0, 0);
@@ -8251,7 +8276,7 @@ function dailyToKBars(rows, period) { // 日行情 [{date,o,h,l,c,v}] → 日/�
 }
 function parseFugleHistKBars(j, period) { // 富果 historical/candles data[] → K bars（date為起始時間）
   const mins = K_PERIOD_MINS[period] || 0;
-  return ((j && j.data) || []).filter(r => r.close != null).map(r => {
+  const raw = ((j && j.data) || []).filter(r => r.close != null).map(r => {
     const s = String(r.date || "");
     const date = s.slice(0, 10), time = s.slice(11, 16);
     const t = new Date(s.replace(" ", "T") + (s.length <= 10 ? "T00:00:00+08:00"
@@ -8263,7 +8288,26 @@ function parseFugleHistKBars(j, period) { // 富果 historical/candles data[] �
       o: r.open != null ? r.open : r.close, h: r.high != null ? r.high : r.close,
       l: r.low != null ? r.low : r.close, c: r.close,
       v: r.volume ? r.volume : null}; // 指數volume為成交金額元，呼叫端換億
-  }).sort((a, b) => a.t - b.t).slice(-K_BARS);
+  }).sort((a, b) => a.t - b.t);
+  if (!mins) return raw.slice(-K_BARS);
+  const bars = [];
+  for (const b of raw) {
+    const d = new Date((b.t + 8 * 3600) * 1000);
+    const clock = d.getUTCHours() * 60 + d.getUTCMinutes();
+    const prev = bars[bars.length - 1];
+    const pd = prev ? new Date((prev.t + 8 * 3600) * 1000) : null;
+    // v261 富果13:30收盤競價獨立一根（量約327億、收為競價後指數），
+    // v260只併Yahoo漏富果：13:15根量259.2億收39082.23 vs 券商586.16億/39075.91
+    if (clock >= 810 && prev && prev.label === b.label && pd.getUTCFullYear() === d.getUTCFullYear() &&
+        pd.getUTCMonth() === d.getUTCMonth() && pd.getUTCDate() === d.getUTCDate() &&
+        pd.getUTCHours() * 60 + pd.getUTCMinutes() >= 810 - mins) {
+      prev.h = Math.max(prev.h, b.h); prev.l = Math.min(prev.l, b.l);
+      prev.c = b.c; if (b.v != null) prev.v = (prev.v || 0) + b.v;
+      continue;
+    }
+    bars.push(b);
+  }
+  return bars.slice(-K_BARS);
 }
 function rocDateToIso(s) { // 115/12/24 或 2026/12/24 → 2026-12-24
   const p = String(s || "").trim().split(/[\/-]/);
@@ -8458,7 +8502,10 @@ async function loadMktIdxKInner(id, period) {
     if (fugleKey() && !fugleCooling()) {
       try {
         const bars = await loadFugleHistK(sym, period);
-        if (bars.length) { S.intlKNote = "K線來源 富果歷史K " + sym; return bars; }
+        if (bars.length) {
+          bars.forEach(b => { if (!b.v) b.v = null;
+            else if (b.v > 1e7) b.v = Math.round(b.v / 1e6) / 100; }); // v261 金額元→億同加權/櫃買
+          S.intlKNote = "K線來源 富果歷史K " + sym + "・成交金額（億）"; return bars; }
       } catch(e) { /* 退分時聚合/證交所收盤 */ }
     }
     if (MKT_K_TF[period]) {
@@ -9918,7 +9965,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 260; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 261; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -11735,7 +11782,7 @@ function tailPatchKBars(bars, period, bundle) {
   const mins = {"1分": 1, "5分": 5, "15分": 15, "30分": 30, "60分": 60}[period];
   if (!mins) return bars;
   const curMin = now.getHours() * 60 + now.getMinutes();
-  const bucket = Math.floor(curMin / mins) * mins;
+  const bucket = Math.min(Math.floor(curMin / mins) * mins, 810 - mins); // v261 13:30後不另起一根，併最後一根
   const t = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 1000 +
     bucket * 60;
   const last = out[out.length - 1];
@@ -11935,9 +11982,9 @@ async function preloadCustomIdle() {
       if (!parsedCacheGet(c.code + "|日K")) {
         try {
           const bars = await loadK(c, "日K");
-          const old = swrPeek("k2_" + c.code + "_日K");
+          const old = swrPeek("k3_" + c.code + "_日K");
           const m = mergeKBars(old && old.data, bars);
-          swrStore("k2_" + c.code + "_日K", m.bars);
+          swrStore("k3_" + c.code + "_日K", m.bars);
           parsedCacheSet(c.code + "|日K", m.bars);
         } catch(e) {}
       }
@@ -11992,10 +12039,10 @@ function scheduleKRefresh() {
       if (seq !== periodSeq || !S.stock || S.stock.code !== code ||
           S.period !== period) return;
       const cleanBase = parsedCacheGet(code + "|" + period) ||
-        (swrPeek("k2_" + code + "_" + period) || {}).data;
+        (swrPeek("k3_" + code + "_" + period) || {}).data;
       const m = mergeKBars(cleanBase, bars);
       if (m.changed) {
-        swrStore("k2_" + code + "_" + period, m.bars);
+        swrStore("k3_" + code + "_" + period, m.bars);
         parsedCacheSet(code + "|" + period, m.bars);
         S.kdata = tailPatchKBars(m.bars, period, S.intraday);
         drawK();
@@ -12290,7 +12337,7 @@ async function setPeriod(p) {
   if (p !== "分時") {
     const msg = $("#stockMsg");
     const _mem = parsedCacheGet(code + "|" + p); // v212 解析LRU先畫
-    const _ke = _mem ? null : swrPeek("k2_"+code+"_"+p);
+    const _ke = _mem ? null : swrPeek("k3_"+code+"_"+p);
     const _seedBars = _mem || (_ke && _ke.data && _ke.data.length ? _ke.data : null);
     if (_seedBars) { S.kdata = tailPatchKBars(_seedBars, p, S.intraday); drawK();
       if (msg) msg.textContent = _ke ? swrLabel(_ke) : "快取先顯示，更新中…"; }
@@ -12298,7 +12345,7 @@ async function setPeriod(p) {
     try {
       const bars = await loadK(S.stock, p);
       const m = mergeKBars(_seedBars, bars); // v212 union比完整度
-      swrStore("k2_"+code+"_"+p, m.bars);
+      swrStore("k3_"+code+"_"+p, m.bars);
       parsedCacheSet(code + "|" + p, m.bars);
       if (stale()) return;
       if (msg) msg.textContent = "";
