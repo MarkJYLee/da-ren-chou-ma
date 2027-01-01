@@ -28,8 +28,8 @@ const https = require("https");
 const zlib = require("zlib");
 const crypto = require("crypto");
 
-const BUILTIN_ASSET_VERSION = 244;
-const SHELL_VERSION = 7;
+const BUILTIN_ASSET_VERSION = 253;
+const SHELL_VERSION = 8;
 const DESKTOP_VERSION_NAME = "Windows v" + SHELL_VERSION;
 /* appVersion 版號刻意高於手機 versionCode：桌面版不裝 APK，
  * 檢查更新只會提示介面熱更新，不會誤觸下載安裝套件。 */
@@ -280,7 +280,11 @@ function fetchChecked(url, method, headers, payload, allowFn, timeoutMs,
             for (const k of Object.keys(headers))
               if (/^(authorization|cookie|x-api-key)$/i.test(k)) delete headers[k]; // 殼v7 跨主機一併清 x-api-key
           }
-          if (status === 303) { method = "GET"; payload = null; }
+          if (status === 303 || ((status === 301 || status === 302) && /^POST$/i.test(method))) {
+            method = "GET"; payload = null; // v253 殼v8 Gemini P2：301/302 POST 轉 GET 同原生殼
+            for (const k of Object.keys(headers))
+              if (/^(content-type|content-length)$/i.test(k)) delete headers[k];
+          }
           current = next; hops++;
           attempt();
           return;

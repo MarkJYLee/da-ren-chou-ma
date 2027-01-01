@@ -750,6 +750,42 @@ const store = {
     }
     return legacyStoreGet(k);
   },
+  async getAsync(k) { // v253 Gemini P1：關鍵讀取等 IDB 真值，不把懶載入未命中誤判空快取
+    if (!isBigCacheKey(k)) return legacyStoreGet(k);
+    if (bigTombstones.has(k)) return "";
+    const e = bigMem.get(k);
+    if (e) return e.v;
+    if (!idbReady && !idbFailed && bigCacheReady) { // 啟動期等 IDB 初始化，不落回 legacy 空值
+      let t = null;
+      try { await Promise.race([bigCacheReady,
+        new Promise(r => { t = setTimeout(r, 3000); })]); }
+      catch(e2) {} finally { if (t) clearTimeout(t); }
+      if (bigTombstones.has(k)) return "";
+      const e2 = bigMem.get(k); if (e2) return e2.v;
+    }
+    if (idbReady && idbDb) {
+      const gen = bigGen.get(k) || 0;
+      const v = await new Promise(res => {
+        try {
+          const req = idbDb.transaction("kv", "readonly").objectStore("kv").get(k);
+          req.onsuccess = () => { const r = req.result;
+            res(r && typeof r.v === "string" ? r.v : ""); };
+          req.onerror = () => res("");
+        } catch(e) { res(""); }
+      });
+      // agy 第二意見：await 期間被 set 刪除/覆寫時舊值不得回傳、已刪鍵不復活
+      if (bigTombstones.has(k)) return "";
+      const cur = bigMem.get(k); // 等待期間被 set 寫入新值優先
+      if (cur) return cur.v;
+      if ((bigGen.get(k) || 0) !== gen) return ""; // 已被新寫入取代且不在記憶體，不回舊值
+      if (v) {
+        bigMem.set(k, {v, ts: Date.now(), at: Date.now(), dirty: false});
+        bigMemEvict(k);
+        return v;
+      }
+    }
+    return legacyStoreGet(k);
+  },
   set(k, v) {
     v = v == null ? "" : String(v);
     if (isBigCacheKey(k)) {
@@ -1514,12 +1550,12 @@ async function fetchFutures() {
       new Promise(r => { timer = setTimeout(r, 3000); })]); }
     catch(e) {} finally { if (timer) clearTimeout(timer); }
   }
-  const readCache = () => { // 只認非空清單，空快取不當有效資料
-    try { const c = JSON.parse(store.get("futures") || "null");
+  const readCache = async () => { // v253 只認非空清單；getAsync 等 IDB 真值（淘汰後懶載入不誤判空）
+    try { const c = JSON.parse(await store.getAsync("futures") || "null");
       return c && c.map && Object.keys(c.map).length ? c : null; }
     catch(e) { return null; }
   };
-  let cached = readCache();
+  let cached = await readCache();
   if (cached && Date.now() - cached.ts < 864e5) { S.futuresNote = ""; return cached.map; }
   let r; try { r = await taifexGet("https://www.taifex.com.tw/cht/2/stockLists", 864e5); } catch(e) { r = {status: 0, body: ""}; }
   const map = {};
@@ -1541,7 +1577,7 @@ async function fetchFutures() {
   try { const tk = "GET https://www.taifex.com.tw/cht/2/stockLists";
     delete taifexMemCache[tk]; store.set(taifexCacheKey(tk), ""); } catch(e) {}
   // 網路失敗/解析空：再重讀一次（防 IDB 懶載入競態殘留），退上次成功清單
-  cached = readCache() || cached;
+  cached = await readCache() || cached;
   if (cached) { S.futuresNote = ""; return cached.map; }
   if (S.futures && Object.keys(S.futures).length) { S.futuresNote = ""; return S.futures; }
   // 真的空清單：小字提示（平常隱藏），下次更新資料可重試
@@ -4154,12 +4190,13 @@ function parseSseShipping(kind, html) {
 function parseHistockHead(html) { // v203 HiStock 改版：<p>價</p>＋quote-change ▲漲跌 ▲幅%；舊 span 格式保留
   if (!html) return null;
   const num = t => { const v = parseFloat(String(t).replace(/,/g, "")); return isNaN(v) ? null : v; };
-  let m = html.match(/>([\d,]+\.\d+)<\/p>[\s\S]{0,400}?data-slot="quote-change"[^>]*>([▲▼])\s*([\d,]+(?:\.\d+)?)[\s\u3000]*[▲▼]\s*([\d.]+)%</);
-  if (!m) m = html.match(/<span[^>]*>([\d,]+\.\d+)<\/span>\s*<span[^>]*>([▲▼])\s*([\d,]+\.\d+)<\/span>\s*<span[^>]*>[▲▼]\s*([\d.]+)%<\/span>/);
+  let m = html.match(/>([\d,]+(?:\.\d+)?)<\/p>[\s\S]{0,400}?data-slot="quote-change"[^>]*>([▲▼])\s*([\d,]+(?:\.\d+)?)[\s\u3000]*[▲▼]\s*([\d.]+)%</);
+  if (!m) m = html.match(/<span[^>]*>([\d,]+(?:\.\d+)?)<\/span>\s*<span[^>]*>([▲▼])\s*([\d,]+(?:\.\d+)?)<\/span>\s*<span[^>]*>[▲▼]\s*([\d.]+)%<\/span>/);
   if (!m) return null;
   const price = num(m[1]), sign = m[2] === "▼" ? -1 : 1;
-  const chg = sign * num(m[3]), pct = sign * num(m[4]);
-  if (price == null || chg == null || pct == null) return null;
+  const chgRaw = num(m[3]), pctRaw = num(m[4]); // agy：先判空再乘 sign（1*null=0 會讓空檢查失效）
+  if (price == null || chgRaw == null || pctRaw == null) return null;
+  const chg = sign * chgRaw, pct = sign * pctRaw;
   return {price, chg, pct};
 }
 function parseHistockTwn(html) {
@@ -4642,7 +4679,7 @@ function renderIntl() {
       const r = rows[sym];
       const ship = sym.startsWith("SHIP:");
       const click = ship ? "" : sym.startsWith("HISTOCK:")
-        ? " onclick=\"openMktIdx('twn')\"" : " onclick=\"openIntlStock('" + sym + "')\"";
+        ? " onclick=\"openMktIdx('twn')\"" : " onclick=\"openIntlStock('" + escJs(sym) + "')\"";
       const symLabel = sym.startsWith("HISTOCK:") ? "TWN・" + twnSrcLabel(r) : ship ? "上海航運交易所"
         : sym === "^KS11" ? "KOSPI・" + ((r && r.src) || "Naver即時")
         : sym === "^N225" ? "NI225・" + ((r && r.src) || "HiStock即時")
@@ -5108,18 +5145,18 @@ function globalFilterLabel(filter) {
     : filter === "KR" ? "韓股搜尋結果（.KS/.KQ）" : "全球（美股／歐股／亞股）";
 }
 function globalHitsHtml(filter) {
-  const hits = globalHits.map((g, i) => [g, i]).filter(([g]) => globalHitFilter(g.sym, filter));
+  const hits = globalHits.filter(g => globalHitFilter(g.sym, filter)); // v253 傳代號不傳索引，防背景更新競態點A加B
   if (!hits.length)
     return "<div class=\"small\">" + (filter ? "無符合的" + (filter === "US" ? "美股" : filter === "JP" ? "日股（.T）" : "韓股（.KS/.KQ）") + "結果（可試英文名稱或代號）"
       : "全球搜尋無結果（可試英文名稱或代號，如 Anthropic、ASML、SIE.DE、7203）") + "</div>";
-  return hits.map(([g, i]) => {
+  return hits.map(g => {
     const inList = S.custom.some(c => c.code === g.sym);
     return "<div class=\"intl-row\"><div><span class=\"nm\">" + esc(g.name) + "</span> " +
       "<span class=\"sym\">" + esc(g.sym) + "・" + esc(g.market) + "・" + esc(g.exch) +
       (g.type && g.type !== "Equity" ? "・" + esc(g.type) : "") + "</span></div>" +
-      "<div class=\"num\"><button class=\"btn sm\" onclick=\"openGlobalHit(" + i + ")\">看圖</button></div>" +
+      "<div class=\"num\"><button class=\"btn sm\" onclick=\"openGlobalHit('" + escJs(g.sym) + "')\">看圖</button></div>" +
       "<div class=\"num\">" + (inList ? "<span style=\"color:var(--mut)\">已自選</span>" :
-        "<button class=\"btn sm\" onclick=\"addGlobalCustom(" + i + ")\">+自選</button>") + "</div>" +
+        "<button class=\"btn sm\" onclick=\"addGlobalCustom('" + escJs(g.sym) + "')\">+自選</button>") + "</div>" +
       "<div></div><div></div></div>";
   }).join("");
 }
@@ -5139,12 +5176,12 @@ function scheduleGlobalSearch(q, targetId, filter) {
     catch(e) { paint("<div class=\"small err\">全球搜尋失敗：" + esc(e.message) + "</div>"); }
   }, 450);
 }
-function openGlobalHit(i) {
-  const g = globalHits[i]; if (!g) return;
+function openGlobalHit(sym) {
+  const g = globalHits.find(x => x.sym === sym); if (!g) return;
   openIntlStock(g.sym, g.name, g.market + "・" + g.exch);
 }
-function addGlobalCustom(i) {
-  const g = globalHits[i]; if (!g) return;
+function addGlobalCustom(sym) {
+  const g = globalHits.find(x => x.sym === sym); if (!g) return;
   if (!S.custom.some(c => c.code === g.sym))
     S.custom.push({code: g.sym, name: g.name, market: g.market + "・" + g.exch, intl: true});
   saveCustom();
@@ -5179,9 +5216,9 @@ function intlSearchHitsHtml() {
     const inList = S.custom.some(c => c.code === x.sym);
     return "<div class=\"intl-row\"><div><span class=\"nm\">" + esc(x.name) + "</span> " +
       "<span class=\"sym\">" + esc(x.sym) + "・" + esc(x.sec) + "</span></div>" +
-      "<div class=\"num\"><button class=\"btn sm\" onclick=\"openIntlStock('" + x.sym + "')\">看圖</button></div>" +
+      "<div class=\"num\"><button class=\"btn sm\" onclick=\"openIntlStock('" + escJs(x.sym) + "')\">看圖</button></div>" +
       "<div class=\"num\">" + (inList ? "<span style=\"color:var(--mut)\">已自選</span>" :
-        "<button class=\"btn sm\" onclick=\"addIntlLocalCustom('" + x.sym + "')\">+自選</button>") + "</div>" +
+        "<button class=\"btn sm\" onclick=\"addIntlLocalCustom('" + escJs(x.sym) + "')\">+自選</button>") + "</div>" +
       "<div></div><div></div></div>";
   }).join("");
   return h + "<div id=\"intlGlobalHits\"></div>";
@@ -8820,7 +8857,7 @@ async function loadMktUs(force) {
 function mktUsCard(sym, name, q) {
   const on = ensureMktUs().card === sym, chg = q ? q.chg : null;
   return "<button class=\"mkt-card" + (on ? " on" : "") + "\"" + flashAttr("mktus:" + sym, q && q.price) +
-    " onclick=\"setMktUsCard('" + sym + "')\"><div class=\"mkt-card-name\">" + name + "</div>" +
+    " onclick=\"setMktUsCard('" + escJs(sym) + "')\"><div class=\"mkt-card-name\">" + name + "</div>" +
     "<div class=\"mkt-card-px " + cls(chg || 0) + "\">" + (q ? fmtIntlPrice(q.price, sym) : "--") + "</div>" +
     "<div class=\"mkt-card-chg " + cls(chg || 0) + "\">" + (q && chg != null
       ? (chg >= 0 ? "▲" : "▼") + fmtIntlPrice(Math.abs(chg), sym) +
@@ -8839,7 +8876,7 @@ function renderMktUsBody() {
   h += "<div class=\"card\"><div class=\"ctitle\">" + curName +
     " <span class=\"small\">美股" + usSession() + "</span></div>" +
     (bundle && bundle.points && bundle.points.length
-      ? "<div class=\"mkt-chart-wrap" + chartAnimClass() + "\" onclick=\"openIntlStock('" + U.card + "')\"><canvas id=\"cvMktUs\"></canvas>" +
+      ? "<div class=\"mkt-chart-wrap" + chartAnimClass() + "\" onclick=\"openIntlStock('" + escJs(U.card) + "')\"><canvas id=\"cvMktUs\"></canvas>" +
         "<span id=\"mktCursorTipBox\">" + mktCursorHtml("us:" + U.card, bundle, bundle.axis, v => fmtIntlPrice(v, U.card)).tip + "</span></div>" +
         "<span id=\"mktCursorReadoutBox\">" + mktCursorHtml("us:" + U.card, bundle, bundle.axis, v => fmtIntlPrice(v, U.card)).readout + "</span>"
       : "<div class=\"msg" + chartAnimClass() + "\" style=\"padding:30px 6px\">" +
@@ -8848,7 +8885,7 @@ function renderMktUsBody() {
       mktUsCard(sym, name, U.quotes[sym])).join("") + "</div>" +
     MKT_US_ROWS.map(([sym, name]) => {
       const q = U.quotes[sym];
-      return "<div class=\"mkt-us-row\" onclick=\"openIntlStock('" + sym + "')\"><span class=\"nm\">" +
+      return "<div class=\"mkt-us-row\" onclick=\"openIntlStock('" + escJs(sym) + "')\"><span class=\"nm\">" +
         name + " <span class=\"small\">›</span></span>" + (q
           ? "<span class=\"px " + cls(q.chg || 0) + "\">" + fmtIntlPrice(q.price, sym) + "</span>" +
             "<span class=\"chg " + cls(q.chg || 0) + "\">" + (q.chg != null
@@ -8868,7 +8905,7 @@ function renderMktUsBody() {
     "<div class=\"mkt-us-focus-head\"><span>股票名稱</span><span>股價</span><span>漲跌幅</span><span>總市值</span></div>" +
     (list.length ? list.map(r => {
       const meta = intlMeta(r.sym), q = r.q;
-      return "<div class=\"mkt-us-focus-row\" onclick=\"openIntlStock('" + r.sym + "')\">" +
+      return "<div class=\"mkt-us-focus-row\" onclick=\"openIntlStock('" + escJs(r.sym) + "')\">" +
         "<span class=\"nm\">" + esc(meta.name) + "<br><span class=\"sym\">" + r.sym + "</span></span>" +
         "<span class=\"num " + cls(q.chg || 0) + "\">" + fmtIntlPrice(q.price, r.sym) + "</span>" +
         "<span class=\"num chg2 " + cls(q.chg || 0) + "\">" + (q.chg != null
@@ -9121,7 +9158,7 @@ function customSearch(q) {
       return "<div class=\"row\"><div><span class=\"code\">" + r.code + "</span><span class=\"name\">" + esc(r.name) + "</span><div class=\"tagrow\">" + badges(r) + "</div></div>" +
         "<div></div><div></div><div></div><div class=\"num\">" +
         (inList ? "<span style=\"color:var(--mut)\">已在清單</span>" :
-          "<button class=\"btn\" onclick=\"addCustom('" + r.code + "')\">加入</button>") + "</div></div>";
+          "<button class=\"btn\" onclick=\"addCustom('" + escJs(r.code) + "')\">加入</button>") + "</div></div>";
     }).join("");
   }
   el.innerHTML = html + "<div id=\"globalHitsCustom\"></div>";
@@ -9602,9 +9639,9 @@ function renderCustomRows(skipDefer) { // v177: pure render; scheduling split to
     const base = c.intl ? customIntlRow(c, edit, idx) : customQuoteRow(c, edit);
     if (!edit) return base;
     return base + "<div class=\"flex\" style=\"justify-content:flex-end;margin:-2px 0 6px\">" +
-      "<button class=\"btn sm\" onclick=\"moveCustom('" + c.code + "',-1)\">↑</button>" +
-      "<button class=\"btn sm\" onclick=\"moveCustom('" + c.code + "',1)\">↓</button>" +
-      "<button class=\"btn sm\" onclick=\"removeCustom('" + c.code + "')\">移除</button></div>";
+      "<button class=\"btn sm\" onclick=\"moveCustom('" + escJs(c.code) + "',-1)\">↑</button>" +
+      "<button class=\"btn sm\" onclick=\"moveCustom('" + escJs(c.code) + "',1)\">↓</button>" +
+      "<button class=\"btn sm\" onclick=\"removeCustom('" + escJs(c.code) + "')\">移除</button></div>";
   }).join("");
   drawCustomSparks(); drawIntlCustomSparks();
 }
@@ -9876,7 +9913,7 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
 const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 252; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const ASSET_VERSION = 253; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -15277,12 +15314,15 @@ function btYahooBars(j) {
   const r = j && j.chart && j.chart.result && j.chart.result[0];
   if (!r || !r.timestamp) return [];
   const q = (r.indicators && r.indicators.quote && r.indicators.quote[0]) || {};
+  if (!Array.isArray(q.open) || !Array.isArray(q.high) ||
+      !Array.isArray(q.low) || !Array.isArray(q.close)) return []; // v253 Gemini P1 空 quote 不崩
+  const vol = Array.isArray(q.volume) ? q.volume : [];
   const out = [];
   for (let i = 0; i < r.timestamp.length; i++) {
-    if (q.close[i] == null || q.open[i] == null) continue;
+    if (q.close[i] == null || q.open[i] == null || q.high[i] == null || q.low[i] == null) continue;
     const d = new Date((r.timestamp[i] + 8 * 3600) * 1000);
     out.push([d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()),
-      q.open[i], q.high[i], q.low[i], q.close[i], q.volume[i] || 0]);
+      q.open[i], q.high[i], q.low[i], q.close[i], vol[i] || 0]);
   }
   return out;
 }
@@ -15521,10 +15561,14 @@ function btFinPass(f, p) {
 }
 /* ---- 純引擎（單元測試覆蓋） ---- */
 function btStats(equity, dates, trades) {
-  if (!equity.length) return null;
+  if (!Array.isArray(equity) || !equity.length ||
+      !Array.isArray(dates) || dates.length !== equity.length) return null; // v253 Gemini P2 防護
+  if (!equity.every(v => typeof v === "number" && Number.isFinite(v) && v > 0)) return null; // agy：0/null 會污染 mdd/ann
+  const dEnd = Date.parse(String(dates[dates.length - 1]).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3"));
+  const dStart = Date.parse(String(dates[0]).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3"));
+  if (isNaN(dEnd) || isNaN(dStart)) return null;
   const total = equity[equity.length - 1] - 1;
-  const days = Math.max(1, (Date.parse(dates[dates.length - 1].replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")) -
-    Date.parse(dates[0].replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3"))) / 864e5);
+  const days = Math.max(1, (dEnd - dStart) / 864e5);
   let peak = equity[0], mdd = 0;
   const rets = [];
   for (let i = 0; i < equity.length; i++) {
