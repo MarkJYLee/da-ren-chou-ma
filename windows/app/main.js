@@ -1,6 +1,6 @@
 "use strict";
-/* 大人籌碼 Windows x64 版 v3（Electron 殼）
- * 介面資產與手機版同源（內建 v208，之後走同一條熱更新：
+/* 大人籌碼 Windows x64 版 v9（Electron 殼）
+ * 介面資產與手機版同源（內建 v262，之後走同一條熱更新：
  * Ed25519 簽章＋SHA-256 驗證通過才套用，標準同手機版）。
  * 原生橋接面（window.Native）逐項對照 Android MainActivity.Bridge，
  * 安全邊界對照 SecurityPolicy.java：主機白名單、標頭白名單、
@@ -28,8 +28,8 @@ const https = require("https");
 const zlib = require("zlib");
 const crypto = require("crypto");
 
-const BUILTIN_ASSET_VERSION = 253;
-const SHELL_VERSION = 8;
+const BUILTIN_ASSET_VERSION = 262; // 殼v9 內建介面 v262（build 時由 project/assets/index.html 複製打包，須一致）
+const SHELL_VERSION = 9;
 const DESKTOP_VERSION_NAME = "Windows v" + SHELL_VERSION;
 /* appVersion 版號刻意高於手機 versionCode：桌面版不裝 APK，
  * 檢查更新只會提示介面熱更新，不會誤觸下載安裝套件。 */
@@ -309,8 +309,11 @@ function fetchChecked(url, method, headers, payload, allowFn, timeoutMs,
           status, buffer: Buffer.concat(chunks),
           headers: res.headers, finalUrl: current,
         }));
-        stream.on("error", reject);
-        if (stream !== res) res.on("error", reject); // pipe 不轉發源頭錯誤
+        // 解壓/串流錯誤時銷毀底層請求，避免來源繼續下載佔用連線；
+        // reject 重複呼叫無副作用（Promise 只結算一次）。
+        const onStreamError = e => { req.destroy(); reject(e); };
+        stream.on("error", onStreamError);
+        if (stream !== res) res.on("error", onStreamError); // pipe 不轉發源頭錯誤
       });
       req.on("timeout", () => req.destroy(new Error("timeout")));
       req.on("error", reject);
@@ -323,10 +326,23 @@ function fetchChecked(url, method, headers, payload, allowFn, timeoutMs,
 async function taifexCookieHeader(url) {
   try {
     if (new URL(url).hostname !== "www.taifex.com.tw") return null;
-    const cookies = await session.defaultSession.cookies.get({ url });
-    const cf = cookies.filter(c => c.name === "cf_clearance");
-    if (!cf.length) return null;
-    return cookies.map(c => c.name + "=" + c.value).join("; ");
+    // 殼v9：驗證窗在 persist:taifex-verify partition 過 Cloudflare，
+    // cf_clearance 存在該 session 而非 defaultSession（舊版只讀 default，
+    // 直抓永遠帶不到驗證 cookie）。兩邊合併、同名以驗證 partition 優先，
+    // cf_clearance 亦然；任一邊讀取失敗不拖垮另一邊。
+    const readCookies = async (sess) => {
+      try { return sess ? await sess.cookies.get({ url }) : []; }
+      catch (e) { return []; }
+    };
+    const [defCookies, verifyCookies] = await Promise.all([
+      readCookies(session.defaultSession),
+      readCookies(session.fromPartition("persist:taifex-verify")),
+    ]);
+    const byName = new Map();
+    for (const c of defCookies) byName.set(c.name, c.value);
+    for (const c of verifyCookies) byName.set(c.name, c.value);
+    if (!byName.has("cf_clearance")) return null;
+    return [...byName.entries()].map(([k, v]) => k + "=" + v).join("; ");
   } catch (e) { return null; }
 }
 async function doHttp(id, url, headersJson, postBody, charset) {

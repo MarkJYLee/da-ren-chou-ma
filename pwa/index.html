@@ -560,8 +560,17 @@ const BIG_CACHE_PREFIXES = ["swr_", "ext_cache_", "fugle_cache_", "agg6_", "agg5
 const BIG_CACHE_KEYS = new Set(["inst_cache2", "chips_cache", "futures",
   "shares_cache", "avgvol_cache", "industry_cache2", "mkt_sub_cache_v1",
   "mkt_sub_daily_v1", "swr_index", "ext_cache_index", "fugle_cache_index",
-  "fugle_agg_index", "taifex_cache_index", "bt_cache_index"]);
+  "fugle_agg_index", "taifex_cache_index", "bt_cache_index",
+  "branch_cache_index"]);
 const BIG_CACHE_KEEP = new Set(["bt_result_last", "chips_cache"]); // 30天清除例外
+// v262 Gemini P1：索引鍵與 inst_cache2 皆同步讀寫（read-modify-write），
+// 若被 bigMem 淘汰，store.get 同步回 "" 會誤判空索引、寫回截斷歷史索引。
+// 故釘住不淘汰（啟動亦優先載入，見 initBigCache）；其餘條目照原上限淘汰，
+// 只有釘住條目本身超限時記憶體才可能略超上限（索引通常小、inst_cache2 單份）。
+// v262 審查：chips_cache（籌碼歷史累積）與 mkt_sub_daily_v1（子指數日快取
+// 合併寫回）同為同步 read-modify-write，淘汰後讀空寫回會截斷，一併釘住。
+function isBigMemPinned(k) { return k === "inst_cache2" || k === "chips_cache" ||
+  k === "mkt_sub_daily_v1" || k.endsWith("_index"); }
 const BIG_CACHE_MAX_AGE = 30 * 864e5;
 function isBigCacheKey(k) {
   return BIG_CACHE_KEYS.has(k) || BIG_CACHE_PREFIXES.some(p => k.startsWith(p));
@@ -628,7 +637,7 @@ function bigMemEvict(keepKey) { // 超限淘汰最舊（dirty 先落盤再淘汰
   let chars = 0; for (const [, e] of sorted) chars += (e.v || "").length;
   for (const [k, e] of sorted) {
     if (bigMem.size <= BIG_MEM_MAX_ENTRIES && chars <= BIG_MEM_MAX_CHARS) break;
-    if (k === keepKey) continue;
+    if (k === keepKey || isBigMemPinned(k)) continue; // v262 索引/inst_cache2 不淘汰防截斷
     if (e.dirty && idbReady) bigCachePersist(k, e.v);
     else if (e.dirty && !e.legacy) legacyStoreSet(k, e.v); // v209 IDB 未就緒淘汰 dirty 先寫 legacy 保底（legacy 條目本就在舊 store，不重寫）
     // v212 淘汰只移記憶體、IDB保留，之後用到懶載入讀回（不刪完整快取）
@@ -792,7 +801,10 @@ const store = {
       if (v) { bigTombstones.delete(k); bigGen.set(k, (bigGen.get(k) || 0) + 1);
         bigMem.set(k, {v, ts: Date.now(), at: Date.now(), dirty: true}); }
       else { bigMem.delete(k); bigTombstones.add(k);
-        bigGen.set(k, (bigGen.get(k) || 0) + 1); idbLazyMiss.delete(k); }
+        bigGen.set(k, (bigGen.get(k) || 0) + 1); idbLazyMiss.delete(k);
+        // v262 審查：刪除同步清 legacy 舊值，否則 IDB 已刪/未就緒時舊值
+        // 留在舊 store，下次啟動遷移或 getAsync fallback 會讓已刪快取復活。
+        legacyStoreSet(k, ""); }
       bigCachePersist(k, v);
       if (v) bigMemEvict(k);
       return;
@@ -807,10 +819,26 @@ const store = {
 const ERR_LOG_KEY = "error_log_v1", ERR_LOG_MAX = 50;
 let errLogBusy = false;
 function errLogSanitize(t) {
-  return String(t == null ? "" : t)
+  let s = String(t == null ? "" : t)
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email已隱藏]")
-    .replace(/([?&](?:key|token|api[_-]?key|authorization|password)=)[^&\s"']+/gi, "$1[已隱藏]")
-    .replace(/\b[A-Za-z0-9_\-]{24,}\b/g, "[已隱藏]")
+    .replace(/([?&](?:key|token|api[_-]?key|authorization|password)=)[^&\s"']+/gi, "$1[已隱藏]");
+  // v262 Gemini P2：已載入記憶體的目前 Key 值精確遮蔽（裸出現在錯誤訊息
+  // 無 token= 前綴也遮）；只讀既有快取、不觸發解密讀取。早期錯誤發生在
+  // Key 快取宣告前（TDZ）時略過，仍靠下方長度門檻遮蔽。
+  try {
+    for (const k of [_fugleKeyCache, _finnhubKeyCache]) {
+      if (typeof k !== "string" || k.length < 8) continue;
+      s = s.split(k).join("[已隱藏]");
+      // v262 審查：Key 出現在網址時多為 encodeURIComponent 形式，一併遮
+      try { const enc = encodeURIComponent(k);
+        if (enc !== k) s = s.split(enc).join("[已隱藏]"); } catch(e) {}
+    }
+  } catch(e) {}
+  // v262 審查：16–23 字要求含數字才遮（Finnhub Key 約 20 字含數字，
+  // 未載入快取時也遮得住）；純字母/底線的函式名等識別字不誤遮，
+  // 24 字以上維持全遮。
+  return s.replace(/\b[A-Za-z0-9_\-]{16,}\b/g,
+      m => (m.length >= 24 || /\d/.test(m)) ? "[已隱藏]" : m)
     .replace(/\s+/g, " ").trim().slice(0, 300);
 }
 function errLogList() {
@@ -898,7 +926,8 @@ function bigCacheLegacyKeys() { // 索引＋已知單例＋store 列舉（原生
     if (Array.isArray(all)) all.forEach(k => { if (isBigCacheKey(k)) keys.add(k); });
   } catch(e) {}
   for (const ik of ["swr_index", "ext_cache_index", "fugle_cache_index",
-      "fugle_agg_index", "taifex_cache_index", "bt_cache_index"]) {
+      "fugle_agg_index", "taifex_cache_index", "bt_cache_index",
+      "branch_cache_index"]) {
     try {
       const idx = JSON.parse(legacyStoreGet(ik) || "[]");
       if (Array.isArray(idx)) idx.forEach(e => { const k = e && (e.key || e.k); if (k) keys.add(k); });
@@ -940,12 +969,18 @@ async function initBigCache() {
         expired.push(m.k); continue; }
       cand.push(m);
     }
-    cand.sort((a, b) => ((b.k.endsWith("_index") || BIG_CACHE_KEYS.has(b.k)) ? 1 : 0) -
+    cand.sort((a, b) => (isBigMemPinned(b.k) ? 1 : 0) - (isBigMemPinned(a.k) ? 1 : 0) ||
+      ((b.k.endsWith("_index") || BIG_CACHE_KEYS.has(b.k)) ? 1 : 0) -
       ((a.k.endsWith("_index") || BIG_CACHE_KEYS.has(a.k)) ? 1 : 0) || (b.at || 0) - (a.at || 0)); // 索引鍵必載防截斷
     let loadChars = 0; const loadKeys = [];
     for (const m of cand) {
-      if (loadKeys.length >= BIG_MEM_MAX_ENTRIES) break;
-      if (loadChars + m.size > BIG_MEM_MAX_CHARS && loadKeys.length) continue;
+      // v262 釘住鍵（索引/inst_cache2）不受條目/字元上限擋載入，
+      // 否則啟動後同步讀空、寫回截斷；其餘照原上限，載入後 bigMemEvict
+      // 會先淘汰非釘住條目把總量壓回上限附近。
+      if (!isBigMemPinned(m.k)) {
+        if (loadKeys.length >= BIG_MEM_MAX_ENTRIES) break;
+        if (loadChars + m.size > BIG_MEM_MAX_CHARS && loadKeys.length) continue;
+      }
       loadKeys.push(m.k); loadChars += m.size;
     }
     for (const k of loadKeys) {
@@ -997,6 +1032,8 @@ function expandBigCacheCaps() { // IDB 就緒才擴容；fallback 維持舊上�
     FUGLE_AGG_MAX_ENTRIES = Math.round(24 * f); FUGLE_AGG_MAX_CHARS = Math.round(8000000 * f);
     EXT_CACHE_MAX_ENTRIES = Math.round(300 * f); EXT_CACHE_MAX_CHARS = Math.round(16000000 * f);
     BT_CACHE_MAX = Math.round(20000000 * f); BT_CACHE_MAX_SINGLE = 6000000;
+    BRANCH_CACHE_MAX_ENTRIES = Math.round(400 * f);
+    BRANCH_CACHE_MAX_CHARS = Math.round(4000000 * f);
   } catch(e) {}
 }
 bigCacheReady = initBigCache(); // v251 保存 promise 防啟動競態讀空快取
@@ -5482,8 +5519,9 @@ function postDir(v, buyWord, sellWord) {
 function postAnalysis(d, mg, gov, agg) { // 規則式盤後解讀段落（純函式，可測）
   const out = [];
   if (d && d.taiex && d.taiex.change != null) {
-    const pct = d.taiex.close && d.taiex.change != null
-      ? d.taiex.change / (d.taiex.close - d.taiex.change) * 100 : null;
+    const prevClose = d.taiex.close - d.taiex.change; // v262 昨收0防 Infinity
+    const pct = d.taiex.close && Number.isFinite(prevClose) && prevClose !== 0
+      ? d.taiex.change / prevClose * 100 : null;
     const amtYi = d.taiex.amount != null ? d.taiex.amount / 1e8 : null;
     out.push("加權指數收 " + fmt(d.taiex.close) + "，" +
       (d.taiex.change >= 0 ? "上漲 " : "下跌 ") + fmt(Math.abs(d.taiex.change)) + " 點" +
@@ -5581,7 +5619,7 @@ function renderPost() {
     if (d.taiex) {
       db += chipsRow("加權指數收盤", chipsSpan(d.taiex.change, fmt(d.taiex.close)) + " " +
         chipsSpan(d.taiex.change, (d.taiex.change == null ? "--" : sgn(d.taiex.change, 2)) +
-          (d.taiex.close && d.taiex.change != null ?
+          (d.taiex.close && d.taiex.change != null && (d.taiex.close - d.taiex.change) ?
             " (" + sgn(d.taiex.change / (d.taiex.close - d.taiex.change) * 100, 2) + "%)" : "")));
       db += chipsRow("成交金額", d.taiex.amount == null ? "--" : fmt(d.taiex.amount / 1e8) + " 億");
     }
@@ -7515,6 +7553,7 @@ function parseCnyesSpark(body) { // 鉅亨 charting/history 1分K（t 降冪）�
   if (!d || !Array.isArray(d.t)) return [];
   const rows = [];
   for (let i = d.t.length - 1; i >= 0; i--) {
+    if (!Number.isFinite(d.t[i])) continue; // v262 審查：時間戳 NaN/非數字不產生 NaN 日期列
     const dt = new Date(d.t[i] * 1000 + 8 * 3600e3); // 台北時間
     const min = dt.getUTCHours() * 60 + dt.getUTCMinutes() - 540;
     if (min < 0 || min > 270 || d.c[i] == null) continue;
@@ -8075,12 +8114,16 @@ async function loadMktSubIdxIntraday(id) {
 }
 function parseHistockUdf(j) { // HiStock UDF history → bars（t 秒、o/h/l/c/v 陣列）
   if (!j || j.s !== "ok" || !Array.isArray(j.t)) return [];
+  // v262 審查：c/o/h/l/v 非陣列（缺欄/型別異常）不崩，o/h/l 退 c、v 退 0
+  const C = Array.isArray(j.c) ? j.c : [], O = Array.isArray(j.o) ? j.o : [],
+    H = Array.isArray(j.h) ? j.h : [], L = Array.isArray(j.l) ? j.l : [],
+    V = Array.isArray(j.v) ? j.v : [];
   const bars = [];
   for (let i = 0; i < j.t.length; i++) {
-    if (j.c[i] == null) continue;
-    bars.push({t: j.t[i], o: j.o[i] != null ? j.o[i] : j.c[i],
-      h: j.h[i] != null ? j.h[i] : j.c[i], l: j.l[i] != null ? j.l[i] : j.c[i],
-      c: j.c[i], v: j.v[i] || 0});
+    if (!Number.isFinite(j.t[i]) || C[i] == null) continue; // 時間戳非數字不產生 NaN bar
+    bars.push({t: j.t[i], o: O[i] != null ? O[i] : C[i],
+      h: H[i] != null ? H[i] : C[i], l: L[i] != null ? L[i] : C[i],
+      c: C[i], v: V[i] || 0});
   }
   return bars.sort((a, b) => a.t - b.t);
 }
@@ -8103,6 +8146,8 @@ async function fetchHistockUdf(symbol, resolution) {
 function aggregateMinuteBars(bars) { // UDF 1分回30秒bars → 合併為1分
   const out = [];
   for (const b of bars || []) {
+    // v262 審查：null bar／b.t 非數字跳過，所有呼叫端一併受益不產生 NaN 根
+    if (!b || !Number.isFinite(b.t)) continue;
     const t = Math.floor(b.t / 60) * 60, last = out[out.length - 1];
     if (last && last.t === t) { last.h = Math.max(last.h, b.h);
       last.l = Math.min(last.l, b.l); last.c = b.c; last.v += b.v || 0; }
@@ -8241,7 +8286,9 @@ async function loadTwnIntraday(wantLabel) {
   return d;
 }
 function udfBarsToKBars(bars, resolution) {
-  const src = resolution === "1" ? aggregateMinuteBars(bars) : (bars || []);
+  // v262 防 b.t 非數字/null bar 產生 NaN 標籤（聚合前先濾，aggregate 亦不崩）
+  const clean = (bars || []).filter(b => b && Number.isFinite(b.t));
+  const src = resolution === "1" ? aggregateMinuteBars(clean) : clean;
   return src.map(b => {
     const d = new Date((b.t + 8 * 3600) * 1000);
     const md = (d.getUTCMonth() + 1) + "/" + d.getUTCDate();
@@ -10054,8 +10101,8 @@ function saveFontScale(v) { if (setFontScale(v)) render(); }
    apkUrl 可為 .apk 直連或 .apk.b64（base64 文字，原生下載後解碼，
    因 GitHub MCP 無法上傳二進位/Release asset）。也可改填其他來源。
    原生橋觸發系統安裝（需使用者允許安裝未知應用程式）。 */
-const APP_VERSION_CODE = 133, APP_VERSION_NAME = "0.3.26";
-const ASSET_VERSION = 261; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
+const APP_VERSION_CODE = 134, APP_VERSION_NAME = "0.3.27";
+const ASSET_VERSION = 262; // Web 資產版本，熱更新比對用（勿改格式，原生驗證此標記）
 const DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/MarkJYLee/da-ren-chou-ma/main/version.json";
 function installedVersion() {
   try {
@@ -10187,6 +10234,10 @@ async function fetchVersionInfo(url, curCode, curAsset) {
           versionName: info.versionName, apkUrl: info.apkUrl,
           notes: info.notes, apkSha256: info.apkSha256,
           apkSignature: info.apkSignature,
+          // v262 Gemini P1：合併須帶 minNativeVersionCode 取較大者，
+          // 否則資產較新鏡像（minNative=0）併入 APK 欄位後最低原生版檢查被繞過
+          minNativeVersionCode: Math.max(best.minNativeVersionCode || 0,
+            info.minNativeVersionCode || 0),
           metaVerified: best.metaVerified && info.metaVerified});
       }
     }
@@ -10374,15 +10425,27 @@ function saveUpdateUrl() {
   el.textContent = v ? "已儲存更新來源，點「檢查更新」（原生僅允許 raw.githubusercontent.com／cdn.jsdelivr.net／raw.githack.com／gh-proxy.com）" : "已清除自訂來源，恢復預設來源";
 }
 let updToastMode = ""; // "" | "progress" | "error"
+let updToastFadeTimer = null; // v262 審查：fade 移除 timer，元素重用/換新時取消防誤刪
 function updateMsg(html) { const el = $("#updateMsg"); if (el) { el.classList.remove("explain-body"); el.innerHTML = html; }
   if (updToastMode === "progress") { const t = String(html).replace(/<[^>]+>/g, "");
     if (t) showUpdToast("更新中…", t, {progress:true}); } }
 function showUpdToast(title, note, opts) {
   opts = opts || {};
   const ex = $("#updToast"); // 進度更新只換文字，不重建避免閃爍
-  if (opts.progress && ex) { const n = ex.querySelector(".n"); if (n) n.textContent = String(note).replace(/<[^>]+>/g, "").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&"); ex.classList.add("show"); return; }
+  // v262 審查：只重用 progress 元素本身；提示/錯誤 Toast 被點後轉 progress
+  // 若重用舊元素，舊 fade timer 會在 380ms 後把 progress Toast 移除，
+  // 且舊 ✕/onclick 殘留。非 progress 元素一律即時移除後新建。
+  if (opts.progress && ex && ex.dataset.progress === "1") {
+    if (updToastFadeTimer) { clearTimeout(updToastFadeTimer); updToastFadeTimer = null; }
+    const tt = ex.querySelector(".t"); if (tt) tt.textContent = title;
+    let n = ex.querySelector(".n");
+    if (!n && note) { n = document.createElement("div"); n.className = "n";
+      ex.firstChild.appendChild(n); }
+    if (n) n.textContent = String(note).replace(/<[^>]+>/g, "").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
+    ex.classList.add("show"); return; }
   closeUpdatePrompt(true);
   const d = document.createElement("div"); d.className = "upd-toast" + (opts.error ? " err" : ""); d.id = "updToast";
+  d.dataset.progress = opts.progress ? "1" : "";
   d.innerHTML = "<div class=\"box\">" + (opts.progress ? "" : "<button class=\"x\" aria-label=\"稍後提醒\">✕</button>") +
     "<div class=\"t\"></div>" + (note ? "<div class=\"n\"></div>" : "") + "</div>";
   d.querySelector(".t").textContent = title;
@@ -10394,10 +10457,13 @@ function showUpdToast(title, note, opts) {
     if (opts.onClick) opts.onClick(); };
   document.body.appendChild(d);
   requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add("show")));
-  if (opts.autoHide) setTimeout(() => { if (d.parentNode && updToastMode !== "progress") fadeUpdToast(); }, opts.autoHide);
+  if (opts.autoHide) setTimeout(() => { // 只淡出自己，不誤淡後來換上的 Toast
+    if (d.parentNode && $("#updToast") === d && updToastMode !== "progress") fadeUpdToast(); }, opts.autoHide);
 }
 function fadeUpdToast() { const d = $("#updToast"); if (!d) return; d.classList.remove("show");
-  setTimeout(() => { if (d.parentNode) d.remove(); }, 380); }
+  if (updToastFadeTimer) clearTimeout(updToastFadeTimer);
+  updToastFadeTimer = setTimeout(() => { updToastFadeTimer = null;
+    if (d.parentNode) d.remove(); }, 380); }
 function setCheckBtn(busy) { const b = $("#checkUpdateBtn"); if (b) { b.disabled = !!busy; b.textContent = busy ? "檢查中…" : "檢查更新"; } }
 
 /* 自動檢查更新（v0.2.80）：啟動延遲4秒＋停留每6小時；有新版設定頁籤紅點
@@ -10425,7 +10491,9 @@ function snoozeUpdate() {
   closeUpdatePrompt();
 }
 function setUpdateBadge(show) { const d = $("#updDot"); if (d) d.classList.toggle("show", !!show); }
-function closeUpdatePrompt(instant) { const m = $("#updMask"); if (m) m.remove(); const t = $("#updToast"); if (t) { if (instant) t.remove(); else fadeUpdToast(); } }
+function closeUpdatePrompt(instant) { const m = $("#updMask"); if (m) m.remove(); const t = $("#updToast");
+  if (t) { if (instant) { if (updToastFadeTimer) { clearTimeout(updToastFadeTimer);
+      updToastFadeTimer = null; } t.remove(); } else fadeUpdToast(); } }
 function showUpdatePrompt(info, apkNew, assetNew) {
   // v145：懸浮提示只講版本號碼，粉紅底色緩慢亮暗（CSS animation）。
   const ver = apkNew ? "v" + ((info.metaVerified && info.versionName) || info.versionCode)
@@ -12671,6 +12739,44 @@ function updateBranchPresetList() {
 
 /* v106 連續買超/賣超天數：本機每日快照累積（掃描/個股分點抓取時保存當日），
    無歷史來源不假造；HiStock 每日僅買/賣超前10，未進前10當日視為未命中/淨額未知。 */
+/* v262 Gemini P2：branch_snap_/branch_hist_ 總量 LRU（原只有單鍵 20–30 天
+   上限、鍵數無上限，長期掃描累積數百鍵）。branch_cache_index 索引
+   （{k,ts,size}，釘住不淘汰）＋條目/字元上限，超限刪最久未存者
+   （store.set "" 連 IDB 一併刪；IDB 失敗 fallback legacy 亦適用）。
+   每次存檔 touch 更新 ts（掃描/個股分點皆會存檔，活躍標的自然保鮮）；
+   索引缺漏的舊鍵以 bigMem 常駐條目播種，未常駐舊鍵待下次存檔納入
+   或 30 天到期清除。 */
+// v262 審查：比照 SWR/EXT 等快取，IDB 未就緒/失敗（fallback 舊 store）
+// 先用小上限不撐爆舊儲存，IDB 就緒由 expandBigCacheCaps 擴容
+// （400 條/400 萬字，低階減半）。
+let BRANCH_CACHE_MAX_ENTRIES = 80, BRANCH_CACHE_MAX_CHARS = 1000000;
+function branchCacheTouch(key, size) {
+  try {
+    let idx = [];
+    try { idx = JSON.parse(store.get("branch_cache_index") || "[]"); } catch(e) {}
+    if (!Array.isArray(idx)) idx = [];
+    const byKey = new Map();
+    for (const e of idx)
+      if (e && typeof e.k === "string" &&
+          (e.k.startsWith("branch_snap_") || e.k.startsWith("branch_hist_")))
+        byKey.set(e.k, {k: e.k, ts: e.ts || 0, size: e.size || 0});
+    for (const [k, e] of bigMem) // 舊版未索引的常駐鍵播種，避免永遠不淘汰
+      if ((k.startsWith("branch_snap_") || k.startsWith("branch_hist_")) &&
+          !byKey.has(k))
+        byKey.set(k, {k, ts: e.at || e.ts || 0, size: (e.v || "").length});
+    byKey.set(key, {k: key, ts: Date.now(), size: size || 0});
+    const list = [...byKey.values()].sort((a, b) => a.ts - b.ts);
+    let total = list.reduce((a, e) => a + (e.size || 0), 0);
+    while (list.length > BRANCH_CACHE_MAX_ENTRIES ||
+        total > BRANCH_CACHE_MAX_CHARS) {
+      const di = list.findIndex(e => e.k !== key); // 剛存的鍵不刪
+      if (di < 0) break;
+      const drop = list.splice(di, 1)[0];
+      store.set(drop.k, ""); total -= drop.size || 0;
+    }
+    store.set("branch_cache_index", JSON.stringify(list));
+  } catch(e) {}
+}
 function branchSnapDay() { // v120 以預期資料日為準，法人日期較新時用法人日，不把新分點存到舊日
   const exp = ymd(expectedTwDataDay(taipeiNow(), 900, twHolidaySetSync()));
   const inst = (S.inst && S.inst.date) || "";
@@ -12687,7 +12793,9 @@ function branchSnapSave(code, d, dayOpt) { // 保存當日快照：主力淨額�
     h[day] = {mainNet: a ? a.mainNet : null, branches};
     const days = Object.keys(h).sort().slice(-30);
     const nh = {}; days.forEach(k => nh[k] = h[k]);
-    store.set("branch_snap_" + code, JSON.stringify(nh));
+    const snapJson = JSON.stringify(nh);
+    store.set("branch_snap_" + code, snapJson);
+    branchCacheTouch("branch_snap_" + code, snapJson.length); // v262 總量 LRU
     return nh;
   } catch(e) { return {}; }
 }
@@ -12861,7 +12969,9 @@ function branchHistSave(code, d) { // 本機累積每日買超前5，算連續�
     h[day] = d.buy.slice(0, 5).map(r => r.name);
     const days = Object.keys(h).sort().slice(-20);
     const nh = {}; days.forEach(k => nh[k] = h[k]);
-    store.set("branch_hist_" + code, JSON.stringify(nh));
+    const histJson = JSON.stringify(nh);
+    store.set("branch_hist_" + code, histJson);
+    branchCacheTouch("branch_hist_" + code, histJson.length); // v262 總量 LRU
     branchSnapSave(code, d, day); // v106 同步保存當日分點快照供連續天數判定
     return nh;
   } catch(e) { return {}; }
@@ -13535,9 +13645,16 @@ function mbarReconcilePrice(d, quoteTs, lastTs) { // v205 卡價與分時尾端�
 }
 function parseMbarCnyes(hist, quote, night) { // 鉅亨 TWF:TXF:FUTURES（備援，免費方案無富果期貨權限時）
   const d = (hist && hist.data) || {}, q = ((quote && quote.data) || [])[0] || {};
-  const t = d.t || [], axis = night ? MBAR_AXES.txfnight : MBAR_AXES.txf;
+  // v262 Gemini P2：d.t/d.c/d.h/d.l（及 v/vwap）非陣列時不拋 TypeError，
+  // 缺 close 的列跳過、hi/lo 缺值退 close；全缺時 points 空→mismatch 既有路徑
+  const t = Array.isArray(d.t) ? d.t : [], cArr = Array.isArray(d.c) ? d.c : [],
+    hArr = Array.isArray(d.h) ? d.h : [], lArr = Array.isArray(d.l) ? d.l : [],
+    vArr = Array.isArray(d.v) ? d.v : [],
+    vwapArr = Array.isArray(d.vwap) ? d.vwap : [];
+  const axis = night ? MBAR_AXES.txfnight : MBAR_AXES.txf;
   const rows = [];
   for (let i = t.length - 1; i >= 0; i--) { // 鉅亨 bars 新到舊，反轉為舊到新
+    if (!Number.isFinite(t[i]) || cArr[i] == null) continue;
     const dt = new Date((t[i] + 8 * 3600) * 1000);
     const clock = dt.getUTCHours() * 60 + dt.getUTCMinutes();
     const min = ((clock - axis.startClock) % 1440 + 1440) % 1440;
@@ -13545,8 +13662,10 @@ function parseMbarCnyes(hist, quote, night) { // 鉅亨 TWF:TXF:FUTURES（備援
     const date = dt.getUTCFullYear() + "-" + pad(dt.getUTCMonth() + 1) + "-" + pad(dt.getUTCDate());
     // 時段交易日：夜盤跨午夜以開盤日計；只留最近一個時段，24h 窗內舊時段 bars 不混入
     const sess = night && clock < 900 ? mbarDateShift(date, -1) : date;
-    rows.push({sess, ts: t[i], point: {min, close: d.c[i], hi: d.h[i], lo: d.l[i],
-      vol: d.v[i] || 0, vwap: d.vwap && d.vwap[i] != null ? d.vwap[i] : d.c[i]}});
+    rows.push({sess, ts: t[i], point: {min, close: cArr[i],
+      hi: hArr[i] != null ? hArr[i] : cArr[i],
+      lo: lArr[i] != null ? lArr[i] : cArr[i],
+      vol: vArr[i] || 0, vwap: vwapArr[i] != null ? vwapArr[i] : cArr[i]}});
   }
   const sessionDate = rows.length ? rows.map(r => r.sess).sort().pop() : "";
   const kept = rows.filter(r => r.sess === sessionDate);
@@ -15220,7 +15339,7 @@ function renderChips() {
     if (d.taiex) {
       db += chipsRow("加權指數收盤", chipsSpan(d.taiex.change, fmt(d.taiex.close)) + " " +
         chipsSpan(d.taiex.change, (d.taiex.change == null ? "--" : sgn(d.taiex.change, 2)) +
-          (d.taiex.close && d.taiex.change != null ?
+          (d.taiex.close && d.taiex.change != null && (d.taiex.close - d.taiex.change) ?
             " (" + sgn(d.taiex.change / (d.taiex.close - d.taiex.change) * 100, 2) + "%)" : "")));
       db += chipsRow("成交金額", d.taiex.amount == null ? "--" :
         fmt(d.taiex.amount / 1e8) + " 億");
